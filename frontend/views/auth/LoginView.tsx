@@ -47,12 +47,6 @@ function LoginForm() {
     }
   };
 
-  const fillDemoAccount = (demoEmail: string, demoPass: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPass);
-    setError("");
-  };
-
   const isPendingApproval = error.toLowerCase().includes("awaiting administrator verification");
 
   return (
@@ -148,48 +142,7 @@ function LoginForm() {
           </button>
         </form>
 
-        {/* Demo Accounts Quick-Fill Panel */}
-        <div className="pt-4 border-t border-stone-200">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500 mb-2">
-            Quick Demo Logins (Seed Accounts):
-          </p>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => fillDemoAccount("admin@mahrazmahren.com", "AdminPassword123!")}
-              className="p-2 text-left rounded-lg bg-amber-50 border border-amber-200 hover:bg-amber-100 transition-colors"
-            >
-              <p className="font-bold text-amber-900">Super Admin</p>
-              <p className="text-[10px] text-stone-600 truncate">admin@mahrazmahren.com</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => fillDemoAccount("irfan.bhat@example.com", "Kashmir2026!")}
-              className="p-2 text-left rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition-colors"
-            >
-              <p className="font-bold text-emerald-950">Dr. Irfan (Groom)</p>
-              <p className="text-[10px] text-stone-600 truncate">irfan.bhat@example.com</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => fillDemoAccount("mehreen.shah@example.com", "Kashmir2026!")}
-              className="p-2 text-left rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition-colors"
-            >
-              <p className="font-bold text-emerald-950">Er. Mehreen (Bride)</p>
-              <p className="text-[10px] text-stone-600 truncate">mehreen.shah@example.com</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => fillDemoAccount("moderator@mahrazmahren.com", "AdminPassword123!")}
-              className="p-2 text-left rounded-lg bg-stone-100 border border-stone-300 hover:bg-stone-200 transition-colors"
-            >
-              <p className="font-bold text-stone-900">Moderator Desk</p>
-              <p className="text-[10px] text-stone-600 truncate">moderator@mahrazmahren.com</p>
-            </button>
-          </div>
-        </div>
-
-        <div className="text-center pt-2">
+        <div className="pt-5 border-t border-stone-200 text-center">
           <p className="text-xs text-stone-600">
             Don&apos;t have an account yet?{" "}
             <Link href="/register" className="font-bold text-emerald-900 hover:text-amber-700 underline underline-offset-4">

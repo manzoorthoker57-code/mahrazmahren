@@ -558,6 +558,17 @@ async function runTests() {
       "LoginView reuses PasswordInput for #login-password without duplicated raw input markup"
     );
     assert(
+      !loginViewSource.includes("Quick Demo Logins") &&
+        !loginViewSource.includes("fillDemoAccount") &&
+        !loginViewSource.includes("AdminPassword123!") &&
+        !loginViewSource.includes("Kashmir2026!") &&
+        !loginViewSource.includes("admin@mahrazmahren.com") &&
+        !loginViewSource.includes("irfan.bhat@example.com") &&
+        !loginViewSource.includes("mehreen.shah@example.com") &&
+        !loginViewSource.includes("moderator@mahrazmahren.com"),
+      "LoginView excludes Quick Demo Logins section, seed cards, emails, and autofill helpers"
+    );
+    assert(
       registerViewSource.includes('id="register-password"') &&
         registerViewSource.includes('id="register-confirm-password"') &&
         !registerViewSource.includes('type="password"'),
