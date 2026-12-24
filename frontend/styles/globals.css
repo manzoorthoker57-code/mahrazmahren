@@ -37,6 +37,12 @@ h3,
   font-family: Georgia, "Palatino Linotype", "Book Antiqua", "Times New Roman", serif;
 }
 
+/* Hide browser-native password reveal button so the custom Lucide toggle does not overlap */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
+
 /* Kashmiri Heritage Colors */
 .bg-kashmir-emerald {
   background-color: #0a2a1e;

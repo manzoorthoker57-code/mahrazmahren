@@ -16,9 +16,14 @@ import { PUT as preferencesPut } from "../backend/api/user/preferences/route";
 import { getDiscoverPageData } from "../backend/services/discovery-data";
 import { getHomePageData } from "../backend/services/site-data";
 import { GET as interestsGet } from "../backend/api/interests/route";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { POST as forgotPasswordPost } from "../backend/api/auth/forgot-password/route";
 import { apiFetch } from "../frontend/lib/api-client";
 import { subscribeToasts, type ToastItem } from "../frontend/lib/toast-bus";
+import { PasswordInput, getPasswordVisibilityState } from "../frontend/components/ui/PasswordInput";
 
 async function runTests() {
   console.log(`🧪 Starting ${BRAND_NAME} Platform Test Suite...\n`);
@@ -495,6 +500,76 @@ async function runTests() {
         await prisma.user.deleteMany({ where: { id: createdUserId } });
       }
     }
+  }
+
+  // TEST SUITE 10: PASSWORD VISIBILITY INPUT COMPONENT & VIEW INTEGRATION
+  console.log("\n▶️  10. Password Visibility Toggle Component & Auth Views Tests:");
+  {
+    const hiddenState = getPasswordVisibilityState(false);
+    const visibleState = getPasswordVisibilityState(true);
+    assert(
+      hiddenState.inputType === "password" && hiddenState.toggleLabel === "Show password",
+      "Hidden visibility state resolves to type=password and Show password label"
+    );
+    assert(
+      visibleState.inputType === "text" && visibleState.toggleLabel === "Hide password",
+      "Visible visibility state resolves to type=text and Hide password label"
+    );
+
+    const fieldConfigs = [
+      { id: "register-password", name: "password", autoComplete: "new-password", value: "Kashmir@2026!" },
+      { id: "register-confirm-password", name: "confirmPassword", autoComplete: "new-password", value: "Kashmir@2026!" },
+      { id: "login-password", name: "password", autoComplete: "current-password", value: "AdminPassword123!" },
+    ];
+
+    for (const cfg of fieldConfigs) {
+      const markup = renderToStaticMarkup(
+        createElement(PasswordInput, {
+          id: cfg.id,
+          name: cfg.name,
+          autoComplete: cfg.autoComplete,
+          required: true,
+          minLength: 8,
+          maxLength: 72,
+          value: cfg.value,
+          onChange: () => {},
+        })
+      );
+      assert(
+        markup.includes(`id="${cfg.id}"`) &&
+          markup.includes('type="password"') &&
+          markup.includes('type="button"') &&
+          markup.includes('aria-label="Show password"') &&
+          markup.includes('aria-pressed="false"') &&
+          markup.includes("pr-11") &&
+          markup.includes(`value="${cfg.value}"`),
+        `Field #${cfg.id} renders masked by default with accessible button, spacing, and intact value`
+      );
+    }
+
+    const loginViewSource = readFileSync(join(process.cwd(), "frontend/views/auth/LoginView.tsx"), "utf8");
+    const registerViewSource = readFileSync(join(process.cwd(), "frontend/views/auth/RegisterView.tsx"), "utf8");
+    const passwordInputSource = readFileSync(join(process.cwd(), "frontend/components/ui/PasswordInput.tsx"), "utf8");
+
+    assert(
+      loginViewSource.includes("<PasswordInput") &&
+        loginViewSource.includes('id="login-password"') &&
+        !loginViewSource.includes('type="password"'),
+      "LoginView reuses PasswordInput for #login-password without duplicated raw input markup"
+    );
+    assert(
+      registerViewSource.includes('id="register-password"') &&
+        registerViewSource.includes('id="register-confirm-password"') &&
+        !registerViewSource.includes('type="password"'),
+      "RegisterView renders separate PasswordInput instances for Password and Confirm Password"
+    );
+    assert(
+      passwordInputSource.includes("Hide password") &&
+        passwordInputSource.includes("Eye") &&
+        passwordInputSource.includes("EyeOff") &&
+        passwordInputSource.includes("useState(false)"),
+      "PasswordInput uses independent local state (masked by default) and Lucide Eye/EyeOff icons"
+    );
   }
 
   console.log(`\n========================================`);

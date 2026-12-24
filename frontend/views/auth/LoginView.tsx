@@ -6,7 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { apiClient } from "@frontend/lib/api-client";
 import { BRAND_NAME } from "@frontend/lib/brand";
 import { BrandLogo } from "@frontend/components/ui/BrandLogo";
-import { Lock, Mail, ArrowRight, AlertCircle, Clock, CheckCircle } from "lucide-react";
+import { PasswordInput } from "@frontend/components/ui/PasswordInput";
+import { Mail, ArrowRight, AlertCircle, Clock, CheckCircle } from "lucide-react";
 
 function LoginForm() {
   const router = useRouter();
@@ -113,7 +114,10 @@ function LoginForm() {
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider">
+              <label
+                htmlFor="login-password"
+                className="block text-xs font-semibold text-stone-700 uppercase tracking-wider"
+              >
                 Password
               </label>
               <Link
@@ -123,17 +127,15 @@ function LoginForm() {
                 Forgot Password?
               </Link>
             </div>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full pl-10 pr-3 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 focus:bg-white outline-hidden"
-              />
-            </div>
+            <PasswordInput
+              id="login-password"
+              name="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+            />
           </div>
 
           <button

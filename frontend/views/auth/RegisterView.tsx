@@ -7,8 +7,8 @@ import { apiClient } from "@frontend/lib/api-client";
 import { toast } from "@frontend/lib/toast-bus";
 import { BRAND_NAME } from "@frontend/lib/brand";
 import { BrandLogo } from "@frontend/components/ui/BrandLogo";
+import { PasswordInput } from "@frontend/components/ui/PasswordInput";
 import {
-  Lock,
   Mail,
   User,
   Phone,
@@ -360,41 +360,43 @@ export default function RegisterView() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+              <label
+                htmlFor="register-password"
+                className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5"
+              >
                 Password *
               </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  maxLength={72}
-                  value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-3 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 focus:bg-white outline-hidden"
-                />
-              </div>
+              <PasswordInput
+                id="register-password"
+                name="password"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                maxLength={72}
+                value={formData.password}
+                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                placeholder="••••••••"
+              />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+              <label
+                htmlFor="register-confirm-password"
+                className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5"
+              >
                 Confirm Password *
               </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  maxLength={72}
-                  value={formData.confirmPassword}
-                  onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-3 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 focus:bg-white outline-hidden"
-                />
-              </div>
+              <PasswordInput
+                id="register-confirm-password"
+                name="confirmPassword"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                maxLength={72}
+                value={formData.confirmPassword}
+                onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
+                placeholder="••••••••"
+              />
             </div>
           </div>
 
