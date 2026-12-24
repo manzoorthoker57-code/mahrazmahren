@@ -1,0 +1,846 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { apiClient } from "@frontend/lib/api-client";
+import {
+  Users,
+  ShieldCheck,
+  AlertTriangle,
+  CreditCard,
+  Search,
+  CheckCircle,
+  XCircle,
+  FileText,
+  Clock,
+  Shield,
+  MessageSquare,
+  Lock,
+  UserCheck,
+  Mail,
+  Phone,
+  Globe,
+} from "lucide-react";
+
+interface AdminDashboardClientProps {
+  metrics: {
+    totalUsers: number;
+    pendingApprovalsCount?: number;
+    publishedProfiles: number;
+    pendingProfiles: number;
+    suspendedUsers: number;
+    pendingReports: number;
+    activeSubscriptions: number;
+  };
+  initialPendingApprovals: any[];
+  initialUsers: any[];
+  initialReports: any[];
+  initialInquiries: any[];
+  initialAuditLogs: any[];
+  plans: any[];
+  adminRole: string;
+}
+
+export function AdminDashboardClient({
+  metrics,
+  initialPendingApprovals,
+  initialUsers,
+  initialReports,
+  initialInquiries,
+  initialAuditLogs,
+  plans,
+  adminRole,
+}: AdminDashboardClientProps) {
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState<
+    "overview" | "approvals" | "users" | "moderation" | "reports" | "inquiries" | "audit"
+  >("overview");
+
+  const [pendingApprovals, setPendingApprovals] = useState(initialPendingApprovals);
+  const [users, setUsers] = useState(initialUsers);
+  const [reports, setReports] = useState(initialReports);
+  const [inquiries, setInquiries] = useState(initialInquiries);
+  const [userSearch, setUserSearch] = useState("");
+  const [loadingAction, setLoadingAction] = useState<string | null>(null);
+  const [rejectModalUser, setRejectModalUser] = useState<any | null>(null);
+  const [rejectionReason, setRejectionReason] = useState("");
+
+  const handleSignupApproval = async (userId: string, approve: boolean, reason?: string) => {
+    setLoadingAction(userId);
+    try {
+      const res = await apiClient.put(`/api/admin/users/${userId}`, {
+        approveSignup: approve,
+        ...(approve ? {} : { rejectionReason: reason?.trim() || undefined }),
+      });
+      if (res.ok) {
+        const nextStatus = approve ? "ACTIVE" : "REJECTED";
+        setPendingApprovals((prev) => prev.filter((u) => u.id !== userId));
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === userId
+              ? {
+                  ...u,
+                  status: nextStatus,
+                  isEmailVerified: approve ? true : u.isEmailVerified,
+                  profile: u.profile
+                    ? {
+                        ...u.profile,
+                        isVerified: approve,
+                        profileStatus: approve ? "PUBLISHED" : "REJECTED",
+                      }
+                    : u.profile,
+                }
+              : u
+          )
+        );
+        setRejectModalUser(null);
+        setRejectionReason("");
+        router.refresh();
+      }
+    } finally {
+      setLoadingAction(null);
+    }
+  };
+
+  const handleInquiryStatus = async (
+    inquiryId: string,
+    status: "NEW" | "IN_PROGRESS" | "RESOLVED"
+  ) => {
+    setLoadingAction(inquiryId);
+    try {
+      const res = await apiClient.put(`/api/admin/inquiries/${inquiryId}`, {
+        status,
+      });
+      if (res.ok) {
+        setInquiries((prev) =>
+          prev.map((inq) => (inq.id === inquiryId ? { ...inq, status } : inq))
+        );
+        router.refresh();
+      }
+    } finally {
+      setLoadingAction(null);
+    }
+  };
+
+  // User Actions: Suspend / Reactivate / Verify
+  const handleUserStatusChange = async (userId: string, newStatus: string) => {
+    setLoadingAction(userId);
+    try {
+      const res = await apiClient.put(`/api/admin/users/${userId}`, { status: newStatus });
+      if (res.ok) {
+        setUsers((prev) =>
+          prev.map((u) => (u.id === userId ? { ...u, status: newStatus } : u))
+        );
+        router.refresh();
+      }
+    } finally {
+      setLoadingAction(null);
+    }
+  };
+
+  const handleVerifyProfile = async (userId: string) => {
+    setLoadingAction(userId);
+    try {
+      const res = await apiClient.put(`/api/admin/users/${userId}`, { verifyProfile: true });
+      if (res.ok) {
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === userId && u.profile
+              ? { ...u, profile: { ...u.profile, isVerified: true } }
+              : u
+          )
+        );
+        router.refresh();
+      }
+    } finally {
+      setLoadingAction(null);
+    }
+  };
+
+  // Profile Moderation Action
+  const handleModeration = async (profileId: string, status: "PUBLISHED" | "REJECTED") => {
+    setLoadingAction(profileId);
+    let rejectionReason = "";
+    if (status === "REJECTED") {
+      rejectionReason = prompt("Reason for rejection:") || "Profile does not meet community guidelines";
+    }
+    try {
+      const res = await apiClient.put("/api/admin/moderation", {
+        profileId,
+        status,
+        rejectionReason: status === "REJECTED" ? rejectionReason : undefined,
+      });
+      if (res.ok) {
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.profile?.id === profileId
+              ? { ...u, profile: { ...u.profile, profileStatus: status } }
+              : u
+          )
+        );
+        router.refresh();
+      }
+    } finally {
+      setLoadingAction(null);
+    }
+  };
+
+  // Report Resolution
+  const handleReportAction = async (reportId: string, status: "RESOLVED" | "DISMISSED") => {
+    setLoadingAction(reportId);
+    const adminNotes = prompt(`Add internal notes for ${status.toLowerCase()} report:`) || "Reviewed by admin desk";
+    try {
+      const res = await apiClient.put(`/api/admin/reports/${reportId}`, {
+        status,
+        adminNotes,
+      });
+      if (res.ok) {
+        setReports((prev) =>
+          prev.map((r) => (r.id === reportId ? { ...r, status, adminNotes } : r))
+        );
+        router.refresh();
+      }
+    } finally {
+      setLoadingAction(null);
+    }
+  };
+
+  const filteredUsers = users.filter((u) =>
+    u.fullName.toLowerCase().includes(userSearch.toLowerCase()) ||
+    u.email.toLowerCase().includes(userSearch.toLowerCase()) ||
+    (u.profile?.district || "").toLowerCase().includes(userSearch.toLowerCase())
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* Top Tabs Bar */}
+      <div className="flex border-b border-stone-200 overflow-x-auto gap-2">
+        {[
+          { id: "overview", label: "Overview & Metrics" },
+          { id: "approvals", label: `Approval Queue (${pendingApprovals.length})` },
+          { id: "users", label: `User Directory (${users.length})` },
+          { id: "moderation", label: "Profile Moderation Desk" },
+          { id: "reports", label: `Reports (${reports.length})` },
+          { id: "inquiries", label: `Inquiries (${inquiries.length})` },
+          { id: "audit", label: "Audit Logs" },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id as any)}
+            className={`py-3 px-5 text-xs font-bold whitespace-nowrap border-b-2 transition-all ${
+              activeTab === tab.id
+                ? "border-[#0F382A] text-emerald-950 font-serif text-sm"
+                : "border-transparent text-stone-500 hover:text-stone-900"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* OVERVIEW TAB */}
+      {activeTab === "overview" && (
+        <div className="space-y-8">
+          {pendingApprovals.length > 0 && (
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+              <div className="flex items-start gap-3">
+                <Clock className="w-5 h-5 text-amber-700 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-serif font-bold text-base text-emerald-950">
+                    {pendingApprovals.length} New Signup
+                    {pendingApprovals.length === 1 ? "" : "s"} Awaiting Admin Verification
+                  </p>
+                  <p className="text-xs text-stone-600">
+                    Pending members cannot sign in until reviewed and approved by an administrator.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab("approvals")}
+                className="px-5 py-2.5 rounded-xl font-bold text-xs text-amber-50 bg-[#0A2A1E] hover:bg-[#144634] transition-colors whitespace-nowrap"
+              >
+                Open Approval Queue
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4">
+            <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
+              <span className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
+                Total Users
+              </span>
+              <p className="font-serif text-3xl font-bold text-emerald-950 mt-2">
+                {metrics.totalUsers}
+              </p>
+            </div>
+
+            <div className="bg-amber-50/70 p-5 rounded-2xl border border-amber-200 shadow-xs">
+              <span className="text-[11px] font-bold text-amber-900 uppercase tracking-wider">
+                Signup Queue
+              </span>
+              <p className="font-serif text-3xl font-bold text-amber-700 mt-2">
+                {pendingApprovals.length}
+              </p>
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
+              <span className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
+                Published
+              </span>
+              <p className="font-serif text-3xl font-bold text-emerald-800 mt-2">
+                {metrics.publishedProfiles}
+              </p>
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
+              <span className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
+                Drafts
+              </span>
+              <p className="font-serif text-3xl font-bold text-amber-700 mt-2">
+                {metrics.pendingProfiles}
+              </p>
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
+              <span className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
+                Pending Reports
+              </span>
+              <p className="font-serif text-3xl font-bold text-red-700 mt-2">
+                {metrics.pendingReports}
+              </p>
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
+              <span className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
+                Active Plans
+              </span>
+              <p className="font-serif text-3xl font-bold text-emerald-950 mt-2">
+                {metrics.activeSubscriptions}
+              </p>
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
+              <span className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
+                Suspended
+              </span>
+              <p className="font-serif text-3xl font-bold text-stone-600 mt-2">
+                {metrics.suspendedUsers}
+              </p>
+            </div>
+          </div>
+
+          {/* Quick Recent Activity preview */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="bg-white p-6 rounded-3xl border border-stone-200 shadow-xs space-y-4">
+              <h3 className="font-serif font-bold text-base text-emerald-950">
+                Recent Inquiries Desk
+              </h3>
+              <div className="space-y-3">
+                {inquiries.slice(0, 4).map((inq) => (
+                  <div key={inq.id} className="p-3 bg-stone-50 rounded-xl text-xs space-y-1">
+                    <div className="flex justify-between font-bold text-stone-800">
+                      <span>{inq.name}</span>
+                      <span className="text-[10px] text-amber-800 font-normal">{inq.subject}</span>
+                    </div>
+                    <p className="text-stone-600 line-clamp-1">{inq.message}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white p-6 rounded-3xl border border-stone-200 shadow-xs space-y-4">
+              <h3 className="font-serif font-bold text-base text-emerald-950">
+                Platform Subscription Tiers
+              </h3>
+              <div className="space-y-2.5">
+                {plans.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between p-3 bg-stone-50 rounded-xl text-xs">
+                    <div>
+                      <p className="font-bold text-emerald-950">{p.name}</p>
+                      <p className="text-stone-500 text-[10px]">{p.durationMonths} Months Duration</p>
+                    </div>
+                    <span className="font-bold text-amber-700">
+                      {p.price === 0 ? "Free" : `₹${p.price.toLocaleString("en-IN")}`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SIGNUP APPROVAL QUEUE TAB */}
+      {activeTab === "approvals" && (
+        <div className="bg-white rounded-3xl border border-stone-200 shadow-xs p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="font-serif font-bold text-lg text-emerald-950">
+                New Member Signup Verification Queue
+              </h3>
+              <p className="text-xs text-stone-500">
+                Verify applicant credentials before enabling platform sign-in and discovery visibility.
+              </p>
+            </div>
+            <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 self-start sm:self-auto">
+              {pendingApprovals.length} Pending
+            </span>
+          </div>
+
+          {pendingApprovals.length === 0 ? (
+            <div className="p-12 text-center bg-[#FAF7F0] rounded-2xl border border-stone-200 space-y-2">
+              <CheckCircle className="w-8 h-8 text-emerald-700 mx-auto" />
+              <p className="font-serif font-bold text-base text-emerald-950">
+                All Signups Verified
+              </p>
+              <p className="text-xs text-stone-500">
+                There are currently no pending registrations awaiting approval.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {pendingApprovals.map((applicant) => (
+                <div
+                  key={applicant.id}
+                  className="p-5 rounded-2xl border border-amber-200/80 bg-[#FAF7F0] flex flex-col lg:flex-row lg:items-center justify-between gap-4 kv-animate-fade-up"
+                >
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-serif font-bold text-lg text-emerald-950">
+                        {applicant.fullName}
+                      </span>
+                      <span className="px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                        {applicant.gender}
+                      </span>
+                      <span className="px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-900">
+                        Created By: {applicant.profile?.profileCreatedBy || "SELF"}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-stone-600">
+                      <span className="inline-flex items-center gap-1">
+                        <Mail className="w-3.5 h-3.5 text-emerald-800" />
+                        {applicant.email}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Phone className="w-3.5 h-3.5 text-emerald-800" />
+                        {applicant.countryCode} {applicant.phone || "Not supplied"}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Globe className="w-3.5 h-3.5 text-emerald-800" />
+                        {applicant.currentCountry}
+                      </span>
+                      <span>
+                        DOB: {new Date(applicant.dateOfBirth).toLocaleDateString()} • Applied{" "}
+                        {new Date(applicant.createdAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={loadingAction === applicant.id}
+                      onClick={() => {
+                        setRejectModalUser(applicant);
+                        setRejectionReason("");
+                      }}
+                      className="px-4 py-2 rounded-xl text-xs font-bold text-red-700 bg-white border border-red-200 hover:bg-red-50 flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loadingAction === applicant.id}
+                      onClick={() => handleSignupApproval(applicant.id, true)}
+                      className="px-5 py-2 rounded-xl text-xs font-bold text-white bg-[#0A2A1E] hover:bg-[#144634] flex items-center gap-1.5 shadow-xs disabled:opacity-50"
+                    >
+                      <UserCheck className="w-4 h-4 text-amber-300" />
+                      {loadingAction === applicant.id ? "Processing..." : "Verify & Approve"}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* USERS DIRECTORY TAB */}
+      {activeTab === "users" && (
+        <div className="bg-white rounded-3xl border border-stone-200 shadow-xs overflow-hidden space-y-4 p-6">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <h3 className="font-serif font-bold text-lg text-emerald-950">
+              Registered Kashmiri Accounts
+            </h3>
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
+              <input
+                type="text"
+                placeholder="Search name, email, district..."
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-800 outline-hidden"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#FAF8F5] text-stone-600 uppercase tracking-wider text-[10px] border-y border-stone-200">
+                <tr>
+                  <th className="p-3">User & Email</th>
+                  <th className="p-3">Role</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3">District</th>
+                  <th className="p-3">Verification</th>
+                  <th className="p-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {filteredUsers.map((u) => (
+                  <tr key={u.id} className="hover:bg-stone-50/80">
+                    <td className="p-3">
+                      <p className="font-bold text-emerald-950">{u.fullName}</p>
+                      <p className="text-stone-500 text-[11px]">{u.email}</p>
+                    </td>
+                    <td className="p-3">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-700">
+                        {u.role}
+                      </span>
+                    </td>
+                    <td className="p-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          u.status === "ACTIVE"
+                            ? "bg-emerald-100 text-emerald-900"
+                            : u.status === "SUSPENDED" || u.status === "REJECTED"
+                            ? "bg-red-100 text-red-900"
+                            : "bg-amber-100 text-amber-900"
+                        }`}
+                      >
+                        {u.status}
+                      </span>
+                    </td>
+                    <td className="p-3 text-stone-700">
+                      {u.profile?.district || "Not set"}
+                    </td>
+                    <td className="p-3">
+                      {u.profile?.isVerified ? (
+                        <span className="text-emerald-800 font-bold flex items-center gap-1">
+                          <CheckCircle className="w-3.5 h-3.5" /> Verified
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={loadingAction === u.id || !u.profile}
+                          onClick={() => handleVerifyProfile(u.id)}
+                          className="px-2 py-1 text-[10px] font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200"
+                        >
+                          Verify Badge
+                        </button>
+                      )}
+                    </td>
+                    <td className="p-3 text-right space-x-2">
+                      {u.status === "PENDING_APPROVAL" ? (
+                        <button
+                          type="button"
+                          disabled={loadingAction === u.id}
+                          onClick={() => handleSignupApproval(u.id, true)}
+                          className="px-2.5 py-1 text-[10px] font-bold text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg"
+                        >
+                          Approve Signup
+                        </button>
+                      ) : u.status === "ACTIVE" ? (
+                        <button
+                          type="button"
+                          disabled={loadingAction === u.id || u.role === "SUPER_ADMIN"}
+                          onClick={() => handleUserStatusChange(u.id, "SUSPENDED")}
+                          className="px-2.5 py-1 text-[10px] font-bold text-red-700 bg-red-50 hover:bg-red-100 rounded-lg border border-red-200 disabled:opacity-40"
+                        >
+                          Suspend
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={loadingAction === u.id}
+                          onClick={() => handleUserStatusChange(u.id, "ACTIVE")}
+                          className="px-2.5 py-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200"
+                        >
+                          Reactivate
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* PROFILE MODERATION DESK TAB */}
+      {activeTab === "moderation" && (
+        <div className="bg-white rounded-3xl border border-stone-200 shadow-xs p-6 space-y-6">
+          <div>
+            <h3 className="font-serif font-bold text-lg text-emerald-950">
+              Profile Review Desk
+            </h3>
+            <p className="text-xs text-stone-500">
+              Approve, reject, or request changes on member profiles
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {users.map((u) => {
+              if (!u.profile) return null;
+              return (
+                <div
+                  key={u.id}
+                  className="p-5 rounded-2xl border border-stone-200 bg-[#FAF8F5] space-y-3 flex flex-col justify-between"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-serif font-bold text-base text-emerald-950">
+                        {u.fullName}
+                      </h4>
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-stone-200 text-stone-800">
+                        {u.profile.profileStatus}
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-600">
+                      {u.profile.district}, Kashmir • {u.profile.highestEducation} • {u.profile.profession}
+                    </p>
+                    <p className="text-xs text-stone-700 italic bg-white p-2.5 rounded-xl border border-stone-200">
+                      &ldquo;{u.profile.headline || u.profile.bio}&rdquo;
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-200">
+                    <button
+                      type="button"
+                      disabled={loadingAction === u.profile.id}
+                      onClick={() => handleModeration(u.profile.id, "REJECTED")}
+                      className="px-3 py-1.5 text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 rounded-xl border border-red-200"
+                    >
+                      Reject Profile
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loadingAction === u.profile.id}
+                      onClick={() => handleModeration(u.profile.id, "PUBLISHED")}
+                      className="px-4 py-1.5 text-xs font-bold text-white bg-[#0F382A] hover:bg-[#164E3A] rounded-xl shadow-xs"
+                    >
+                      Approve & Publish
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* REPORTS TAB */}
+      {activeTab === "reports" && (
+        <div className="bg-white rounded-3xl border border-stone-200 shadow-xs p-6 space-y-6">
+          <div>
+            <h3 className="font-serif font-bold text-lg text-emerald-950">
+              Safety & Abuse Reports
+            </h3>
+            <p className="text-xs text-stone-500">
+              Investigate member complaints and enforce community standards
+            </p>
+          </div>
+
+          {reports.length === 0 ? (
+            <div className="p-12 text-center text-xs text-stone-500">
+              No reports filed yet. The community is operating peacefully.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {reports.map((r) => (
+                <div
+                  key={r.id}
+                  className="p-5 rounded-2xl border border-stone-200 bg-[#FAF8F5] flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-red-900">
+                        Reason: {r.reason}
+                      </span>
+                      <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-stone-200 text-stone-700">
+                        Status: {r.status}
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-600">
+                      Filed by: <strong>{r.reporter?.fullName}</strong> ({r.reporter?.email})
+                    </p>
+                    {r.reportedUser && (
+                      <p className="text-xs text-stone-600">
+                        Reported User: <strong>{r.reportedUser?.fullName}</strong> ({r.reportedUser?.email})
+                      </p>
+                    )}
+                    {r.adminNotes && (
+                      <p className="text-[11px] text-emerald-900 italic">
+                        Admin Note: {r.adminNotes}
+                      </p>
+                    )}
+                  </div>
+
+                  {r.status === "PENDING" && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleReportAction(r.id, "DISMISSED")}
+                        className="px-3 py-1.5 text-xs font-bold text-stone-600 bg-stone-100 hover:bg-stone-200 rounded-xl"
+                      >
+                        Dismiss
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleReportAction(r.id, "RESOLVED")}
+                        className="px-4 py-1.5 text-xs font-bold text-white bg-red-700 hover:bg-red-800 rounded-xl shadow-xs"
+                      >
+                        Resolve & Escalate
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* INQUIRIES TAB */}
+      {activeTab === "inquiries" && (
+        <div className="bg-white rounded-3xl border border-stone-200 shadow-xs p-6 space-y-4">
+          <h3 className="font-serif font-bold text-lg text-emerald-950">
+            Contact &amp; Support Inquiries Desk
+          </h3>
+          <div className="space-y-3">
+            {inquiries.map((inq) => (
+              <div
+                key={inq.id}
+                className="p-4 bg-[#FAF8F5] rounded-2xl border border-stone-200 text-xs space-y-2"
+              >
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <div className="flex items-center gap-2">
+                    <p className="font-bold text-emerald-950 text-sm">
+                      {inq.name} ({inq.email})
+                    </p>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        inq.status === "RESOLVED"
+                          ? "bg-emerald-100 text-emerald-900"
+                          : inq.status === "IN_PROGRESS"
+                          ? "bg-amber-100 text-amber-900"
+                          : "bg-stone-200 text-stone-700"
+                      }`}
+                    >
+                      {inq.status}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-stone-400">
+                    {new Date(inq.createdAt).toLocaleDateString()}
+                  </span>
+                </div>
+                <p className="text-amber-800 font-semibold">{inq.subject}</p>
+                <p className="text-stone-700 leading-relaxed">{inq.message}</p>
+                {inq.phone && <p className="text-stone-500 text-[11px]">Phone: {inq.phone}</p>}
+                {inq.status !== "RESOLVED" && (
+                  <div className="flex items-center gap-2 pt-1">
+                    {inq.status === "NEW" && (
+                      <button
+                        type="button"
+                        disabled={loadingAction === inq.id}
+                        onClick={() => handleInquiryStatus(inq.id, "IN_PROGRESS")}
+                        className="px-3 py-1.5 rounded-xl font-bold text-[11px] bg-amber-100 text-amber-900 hover:bg-amber-200"
+                      >
+                        Mark In Progress
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={loadingAction === inq.id}
+                      onClick={() => handleInquiryStatus(inq.id, "RESOLVED")}
+                      className="px-3 py-1.5 rounded-xl font-bold text-[11px] bg-emerald-800 text-white hover:bg-emerald-900"
+                    >
+                      Resolve Inquiry
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Reject Signup Modal */}
+      {rejectModalUser && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 border border-red-200 shadow-2xl kv-animate-scale">
+            <h3 className="font-serif text-lg font-bold text-red-950">
+              Decline Signup — {rejectModalUser.fullName}
+            </h3>
+            <p className="text-xs text-stone-600">
+              Optionally provide a reason for declining this application. The applicant account will remain
+              disabled from sign-in.
+            </p>
+            <textarea
+              rows={3}
+              value={rejectionReason}
+              onChange={(e) => setRejectionReason(e.target.value)}
+              placeholder="e.g. Unable to verify applicant contact information..."
+              className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-xs outline-hidden"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectModalUser(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 bg-stone-100 hover:bg-stone-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={loadingAction === rejectModalUser.id}
+                onClick={() =>
+                  handleSignupApproval(rejectModalUser.id, false, rejectionReason)
+                }
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-red-700 hover:bg-red-800"
+              >
+                {loadingAction === rejectModalUser.id ? "Declining..." : "Confirm Reject"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* AUDIT LOGS TAB */}
+      {activeTab === "audit" && (
+        <div className="bg-white rounded-3xl border border-stone-200 shadow-xs p-6 space-y-4">
+          <h3 className="font-serif font-bold text-lg text-emerald-950">
+            Administrative Audit Trail
+          </h3>
+          <div className="space-y-2">
+            {initialAuditLogs.map((log) => (
+              <div key={log.id} className="p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs flex justify-between items-center">
+                <div>
+                  <p className="font-bold text-emerald-950">{log.action}</p>
+                  <p className="text-stone-600 text-[11px]">{log.details}</p>
+                </div>
+                <span className="text-[10px] text-stone-400">
+                  {new Date(log.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

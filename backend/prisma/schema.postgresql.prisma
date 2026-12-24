@@ -1,0 +1,468 @@
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  USER
+  MODERATOR
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  REJECTED
+  SUSPENDED
+  DEACTIVATED
+  DELETION_REQUESTED
+}
+
+enum ProfileStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  REJECTED
+  SUSPENDED
+}
+
+enum InterestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+}
+
+model User {
+  id                  String               @id @default(cuid())
+  email               String               @unique
+  passwordHash        String
+  fullName            String
+  phone               String?
+  countryCode         String               @default("+91")
+  dateOfBirth         DateTime
+  gender              String
+  currentCountry      String               @default("India")
+  role                Role                 @default(USER)
+  status              UserStatus           @default(ACTIVE)
+  isEmailVerified     Boolean              @default(false)
+  isPhoneVerified     Boolean              @default(false)
+  termsAccepted       Boolean              @default(true)
+  termsAcceptedAt     DateTime             @default(now())
+  lastLoginAt         DateTime?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  sessions            Session[]
+  profile             MatrimonialProfile?
+  sentInterests       Interest[]           @relation("SentInterests")
+  receivedInterests   Interest[]           @relation("ReceivedInterests")
+  matchesAsUser1      Match[]              @relation("User1Matches")
+  matchesAsUser2      Match[]              @relation("User2Matches")
+  messagesSent        Message[]            @relation("SentMessages")
+  conversationMembers ConversationParticipant[]
+  shortlists          Shortlist[]          @relation("UserShortlists")
+  blockedUsers        Block[]              @relation("BlockerUsers")
+  blockedByUsers      Block[]              @relation("BlockedUsers")
+  reportsFiled        Report[]             @relation("ReportsFiled")
+  reportsReceived     Report[]             @relation("ReportsReceived")
+  notifications       Notification[]
+  notificationPref    NotificationPreference?
+  subscription        UserSubscription?
+  payments            Payment[]
+  adminAuditLogs      AdminAuditLog[]      @relation("AdminLogs")
+  moderationActions   ModerationAction[]   @relation("AdminModerations")
+  moderationsReceived ModerationAction[]   @relation("UserModerations")
+  consents            ConsentRecord[]
+
+  @@index([status])
+  @@index([role, status])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expires      DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([userId])
+  @@index([expires])
+}
+
+model VerificationToken {
+  id         String   @id @default(cuid())
+  identifier String
+  token      String   @unique
+  expires    DateTime
+  type       String   @default("EMAIL_VERIFICATION")
+  createdAt  DateTime @default(now())
+
+  @@unique([identifier, token])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  email     String
+  token     String   @unique
+  expires   DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([email])
+}
+
+model MatrimonialProfile {
+  id                      String             @id @default(cuid())
+  userId                  String             @unique
+  user                    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileCreatedBy        String             @default("SELF")
+  headline                String?
+  bio                     String?
+  maritalStatus           String
+  height                  Int
+  physicalStatus          String             @default("NORMAL")
+  state                   String             @default("Jammu & Kashmir")
+  district                String             @default("Srinagar")
+  city                    String?
+  nativePlace             String?
+  community               String             @default("Sunni")
+  motherTongue            String             @default("Kashmiri")
+  languagesKnown          String             @default("Kashmiri, Urdu, English")
+  willingnessToRelocate   String             @default("WITHIN_KASHMIR")
+
+  highestEducation        String             @default("Bachelors")
+  educationDetails        String?
+  institution             String?
+  profession              String             @default("Software Engineer")
+  professionDetails       String?
+  employmentType          String             @default("PRIVATE_SECTOR")
+  employer                String?
+  annualIncome            String?            @default("₹10 - 15 Lakhs")
+  incomePrivate           Boolean            @default(true)
+  workLocation            String?
+
+  familyType              String             @default("NUCLEAR")
+  familyValues            String             @default("MODERATE")
+  fathersOccupation       String?
+  mothersOccupation       String?
+  siblingsDetails         String?
+  familyLocation          String?
+  familyContactPreference String             @default("PARENTS")
+
+  diet                    String             @default("HALAL")
+  smoking                 String             @default("NO")
+  drinking                String             @default("NO")
+  hobbies                 String?
+  religiousPractice       String             @default("PRACTICING")
+  marriageIntentions      String?
+
+  profileStatus           ProfileStatus      @default(PUBLISHED)
+  rejectionReason         String?
+  isVerified              Boolean            @default(false)
+  verifiedAt              DateTime?
+  photoVisibility         String             @default("ALL_MEMBERS")
+  contactVisibility       String             @default("ACCEPTED_ONLY")
+  completionPercentage    Int                @default(75)
+  viewsCount              Int                @default(0)
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+
+  photos                  ProfilePhoto[]
+  partnerPreference       PartnerPreference?
+  shortlistedBy           Shortlist[]
+  reports                 Report[]
+
+  @@index([profileStatus, district])
+  @@index([profileStatus, createdAt])
+}
+
+model ProfilePhoto {
+  id         String             @id @default(cuid())
+  profileId  String
+  profile    MatrimonialProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  url        String
+  isPrimary  Boolean            @default(false)
+  isApproved Boolean            @default(true)
+  caption    String?
+  createdAt  DateTime           @default(now())
+
+  @@index([profileId, isPrimary])
+}
+
+model PartnerPreference {
+  id                   String             @id @default(cuid())
+  profileId            String             @unique
+  profile              MatrimonialProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  minAge               Int                @default(20)
+  maxAge               Int                @default(35)
+  minHeight            Int                @default(150)
+  maxHeight            Int                @default(190)
+  maritalStatus        String?            @default("NEVER_MARRIED")
+  districts            String?            @default("Any")
+  education            String?            @default("Any")
+  profession           String?            @default("Any")
+  languages            String?            @default("Kashmiri, Urdu")
+  relocationPreference String?            @default("Any")
+  notes                String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+}
+
+model Interest {
+  id         String         @id @default(cuid())
+  senderId   String
+  receiverId String
+  sender     User           @relation("SentInterests", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User           @relation("ReceivedInterests", fields: [receiverId], references: [id], onDelete: Cascade)
+  status     InterestStatus @default(PENDING)
+  message    String?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  @@unique([senderId, receiverId])
+  @@index([senderId, status])
+  @@index([receiverId, status])
+}
+
+model Match {
+  id        String   @id @default(cuid())
+  user1Id   String
+  user2Id   String
+  user1     User     @relation("User1Matches", fields: [user1Id], references: [id], onDelete: Cascade)
+  user2     User     @relation("User2Matches", fields: [user2Id], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([user1Id, user2Id])
+  @@index([user1Id])
+  @@index([user2Id])
+}
+
+model Conversation {
+  id           String                    @id @default(cuid())
+  createdAt    DateTime                  @default(now())
+  updatedAt    DateTime                  @updatedAt
+  participants ConversationParticipant[]
+  messages     Message[]
+
+  @@index([updatedAt])
+}
+
+model ConversationParticipant {
+  id             String       @id @default(cuid())
+  conversationId String
+  userId         String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastReadAt     DateTime     @default(now())
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+  @@index([conversationId])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  senderId       String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  content        String
+  isRead         Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+}
+
+model Shortlist {
+  id        String             @id @default(cuid())
+  userId    String
+  profileId String
+  user      User               @relation("UserShortlists", fields: [userId], references: [id], onDelete: Cascade)
+  profile   MatrimonialProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  createdAt DateTime           @default(now())
+
+  @@unique([userId, profileId])
+  @@index([userId])
+  @@index([profileId])
+}
+
+model Block {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  blocker   User     @relation("BlockerUsers", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("BlockedUsers", fields: [blockedId], references: [id], onDelete: Cascade)
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+  @@index([blockerId])
+  @@index([blockedId])
+}
+
+model Report {
+  id                String              @id @default(cuid())
+  reporterId        String
+  reportedUserId    String?
+  reportedProfileId String?
+  reporter          User                @relation("ReportsFiled", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedUser      User?               @relation("ReportsReceived", fields: [reportedUserId], references: [id], onDelete: SetNull)
+  reportedProfile   MatrimonialProfile? @relation(fields: [reportedProfileId], references: [id], onDelete: SetNull)
+  reason            String
+  details           String?
+  status            String              @default("PENDING")
+  adminNotes        String?
+  createdAt         DateTime            @default(now())
+  resolvedAt        DateTime?
+
+  @@index([status, createdAt])
+  @@index([reporterId])
+  @@index([reportedUserId])
+  @@index([reportedProfileId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead, createdAt])
+}
+
+model NotificationPreference {
+  id              String  @id @default(cuid())
+  userId          String  @unique
+  user            User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailAlerts     Boolean @default(true)
+  interestAlerts  Boolean @default(true)
+  messageAlerts   Boolean @default(true)
+  matchAlerts     Boolean @default(true)
+  marketingEmails Boolean @default(false)
+}
+
+model SubscriptionPlan {
+  id             String             @id @default(cuid())
+  name           String
+  slug           String             @unique
+  price          Int
+  currency       String             @default("INR")
+  durationMonths Int                @default(3)
+  featuresJson   String
+  isActive       Boolean            @default(true)
+  subscriptions  UserSubscription[]
+  payments       Payment[]
+}
+
+model UserSubscription {
+  id        String           @id @default(cuid())
+  userId    String           @unique
+  planId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan      SubscriptionPlan @relation(fields: [planId], references: [id])
+  status    String           @default("ACTIVE")
+  startDate DateTime         @default(now())
+  endDate   DateTime
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@index([planId])
+  @@index([status])
+}
+
+model Payment {
+  id             String           @id @default(cuid())
+  userId         String
+  planId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan           SubscriptionPlan @relation(fields: [planId], references: [id])
+  amount         Int
+  currency       String           @default("INR")
+  status         String           @default("COMPLETED")
+  provider       String           @default("MANUAL")
+  transactionId  String?          @unique
+  orderId        String?
+  webhookPayload String?
+  createdAt      DateTime         @default(now())
+
+  @@index([userId, createdAt])
+  @@index([planId])
+}
+
+model ModerationAction {
+  id           String   @id @default(cuid())
+  adminId      String
+  targetUserId String
+  admin        User     @relation("AdminModerations", fields: [adminId], references: [id], onDelete: Cascade)
+  targetUser   User     @relation("UserModerations", fields: [targetUserId], references: [id], onDelete: Cascade)
+  actionType   String
+  reason       String?
+  details      String?
+  createdAt    DateTime @default(now())
+
+  @@index([adminId])
+  @@index([targetUserId])
+}
+
+model AdminAuditLog {
+  id             String   @id @default(cuid())
+  adminId        String
+  admin          User     @relation("AdminLogs", fields: [adminId], references: [id], onDelete: Cascade)
+  action         String
+  targetResource String?
+  ipAddress      String?
+  details        String?
+  createdAt      DateTime @default(now())
+
+  @@index([adminId, createdAt])
+  @@index([createdAt])
+}
+
+model ContactInquiry {
+  id         String   @id @default(cuid())
+  name       String
+  email      String
+  phone      String?
+  subject    String
+  message    String
+  status     String   @default("NEW")
+  adminNotes String?
+  createdAt  DateTime @default(now())
+
+  @@index([status, createdAt])
+}
+
+model PlatformSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+}
+
+model ConsentRecord {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  consentType String
+  consented   Boolean  @default(true)
+  ipAddress   String?
+  userAgent   String?
+  consentedAt DateTime @default(now())
+
+  @@index([userId])
+}

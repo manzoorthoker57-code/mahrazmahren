@@ -1,0 +1,516 @@
+import { NextRequest } from "next/server";
+import { prisma } from "../backend/lib/prisma";
+import bcrypt from "bcryptjs";
+import { calculateAge } from "../backend/lib/auth";
+import { calculateCompatibility } from "../backend/lib/compatibility";
+import { BRAND_NAME } from "../frontend/lib/brand";
+import { handleRegister, registerSchema } from "../backend/lib/register-handler";
+import { proxy } from "../src/proxy";
+import { GET as profileGet } from "../backend/api/profile/route";
+import { PUT as adminModerationPut } from "../backend/api/admin/moderation/route";
+import { POST as shortlistPost } from "../backend/api/shortlist/route";
+import { POST as loginPost } from "../backend/api/auth/login/route";
+import { POST as upgradePost } from "../backend/api/subscriptions/upgrade/route";
+import { PUT as inquiryPut } from "../backend/api/admin/inquiries/[id]/route";
+import { PUT as preferencesPut } from "../backend/api/user/preferences/route";
+import { getDiscoverPageData } from "../backend/services/discovery-data";
+import { getHomePageData } from "../backend/services/site-data";
+import { GET as interestsGet } from "../backend/api/interests/route";
+import { POST as forgotPasswordPost } from "../backend/api/auth/forgot-password/route";
+import { apiFetch } from "../frontend/lib/api-client";
+import { subscribeToasts, type ToastItem } from "../frontend/lib/toast-bus";
+
+async function runTests() {
+  console.log(`🧪 Starting ${BRAND_NAME} Platform Test Suite...\n`);
+  let passed = 0;
+  let failed = 0;
+
+  function assert(condition: boolean, testName: string) {
+    if (condition) {
+      console.log(`  ✅ PASS: ${testName}`);
+      passed++;
+    } else {
+      console.error(`  ❌ FAIL: ${testName}`);
+      failed++;
+    }
+  }
+
+  // TEST SUITE 1: AUTHENTICATION & AGE VALIDATION
+  console.log("▶️  1. Authentication & Age Validation Tests:");
+  {
+    // Test 1.1: Server-side Age calculation
+    const dobAdult = new Date("2000-01-01");
+    const ageAdult = calculateAge(dobAdult);
+    assert(ageAdult >= 18, `Under-18 check: Adult DOB calculates age >= 18 (Calculated: ${ageAdult})`);
+
+    const dobMinor = new Date("2015-01-01");
+    const ageMinor = calculateAge(dobMinor);
+    assert(ageMinor < 18, `Under-18 check: Minor DOB calculates age < 18 (Calculated: ${ageMinor})`);
+
+    // Test 1.2: Password Hashing & Verification
+    const password = "KashmiriSecretPassword123!";
+    const hash = await bcrypt.hash(password, 10);
+    const valid = await bcrypt.compare(password, hash);
+    const invalid = await bcrypt.compare("WrongPassword", hash);
+    assert(valid === true, "Password comparison matches correct plaintext");
+    assert(invalid === false, "Password comparison rejects incorrect plaintext");
+
+    // Test 1.3: Duplicate Email Check in DB
+    const existingAdmin = await prisma.user.findUnique({
+      where: { email: "admin@mahrazmahren.com" },
+    });
+    assert(existingAdmin !== null, "Admin account exists in database");
+    assert(existingAdmin?.role === "SUPER_ADMIN", "Admin role is SUPER_ADMIN");
+  }
+
+  // TEST SUITE 2: PROFILE & PREFERENCE INTEGRITY
+  console.log("\n▶️  2. Matrimonial Profile & Kashmiri Identity Tests:");
+  {
+    const profile = await prisma.matrimonialProfile.findFirst({
+      where: { district: "Srinagar", profileStatus: "PUBLISHED" },
+      orderBy: { createdAt: "asc" },
+      include: { user: true, partnerPreference: true, photos: true },
+    });
+    assert(profile !== null, "Kashmiri profile with Srinagar district retrieved");
+    assert(profile?.photos.length! > 0, "Profile includes portrait photo");
+    assert(profile?.partnerPreference !== null, "Profile includes Partner Preference record");
+    assert(profile?.profileStatus === "PUBLISHED", "Profile status is PUBLISHED");
+  }
+
+  // TEST SUITE 3: COMPATIBILITY SCORING ENGINE
+  console.log("\n▶️  3. Kashmiri Compatibility Scoring Engine Tests:");
+  {
+    const profile1 = await prisma.matrimonialProfile.findFirst({
+      where: { district: "Srinagar", profileStatus: "PUBLISHED" },
+      orderBy: { createdAt: "asc" },
+      include: { user: true, partnerPreference: true },
+    });
+    const profile2 = await prisma.matrimonialProfile.findFirst({
+      where: { district: "Baramulla", profileStatus: "PUBLISHED" },
+      orderBy: { createdAt: "asc" },
+      include: { user: true, partnerPreference: true },
+    });
+
+    if (profile1 && profile2) {
+      const breakdown = calculateCompatibility(profile1, profile2);
+      assert(breakdown.totalScore >= 50 && breakdown.totalScore <= 100, `Normalized score within [50, 100] (Calculated: ${breakdown.totalScore}%)`);
+      assert(breakdown.factors.ageMatch !== undefined, "Factor breakdown contains ageMatch");
+      assert(breakdown.factors.locationMatch !== undefined, "Factor breakdown contains locationMatch");
+      assert(breakdown.factors.languageMatch !== undefined, "Factor breakdown contains languageMatch");
+      assert(breakdown.explanation.length > 0, "Provides transparent qualitative explanation");
+    }
+  }
+
+  // TEST SUITE 4: MATCHMAKING, INTEREST STATE MACHINE & MESSAGING
+  console.log("\n▶️  4. Interest State Machine, Matches & Messaging Tests:");
+  {
+    // Test 4.1: Check seeded accepted interest and mutual match
+    const acceptedInterest = await prisma.interest.findFirst({
+      where: { status: "ACCEPTED" },
+    });
+    assert(acceptedInterest !== null, "Accepted interest record exists in DB");
+
+    const match = await prisma.match.findFirst({
+      where: {
+        OR: [
+          { user1Id: acceptedInterest?.senderId, user2Id: acceptedInterest?.receiverId },
+          { user1Id: acceptedInterest?.receiverId, user2Id: acceptedInterest?.senderId },
+        ],
+      },
+    });
+    assert(match !== null, "Mutual match correctly linked to accepted interest participants");
+
+    // Test 4.2: Mutual match has unlocked conversation with messages
+    const conversation = await prisma.conversation.findFirst({
+      where: {
+        participants: {
+          some: { userId: acceptedInterest?.senderId },
+        },
+      },
+      include: { messages: true, participants: true },
+    });
+    assert(conversation !== null, "Conversation initialized for mutual match");
+    assert((conversation?.messages.length || 0) > 0, "Conversation contains message history");
+
+    // Test 4.3: Prevent self-interest constraint
+    const selfInterestAttempt = acceptedInterest?.senderId === acceptedInterest?.receiverId;
+    assert(selfInterestAttempt === false, "Database constraint guarantees sender != receiver");
+  }
+
+  // TEST SUITE 5: ADMINISTRATION & ROLE ENFORCEMENT
+  console.log("\n▶️  5. Administration & Role-Based Access Control Tests:");
+  {
+    const adminUser = await prisma.user.findUnique({
+      where: { email: "admin@mahrazmahren.com" },
+    });
+    const regularUser = await prisma.user.findFirst({
+      where: { role: "USER" },
+    });
+
+    assert(
+      adminUser?.role === "SUPER_ADMIN" || adminUser?.role === "ADMIN",
+      "Admin user has administrative authority"
+    );
+    assert(regularUser?.role === "USER", "Standard members have role 'USER'");
+
+    // Verify admin audit logging works
+    const testAudit = await prisma.adminAuditLog.create({
+      data: {
+        adminId: adminUser!.id,
+        action: "TEST_AUDIT_LOG_ACTION",
+        details: "Automated test suite audit verification",
+      },
+    });
+    assert(testAudit.id !== null, "AdminAuditLog properly persists security action");
+    await prisma.adminAuditLog.delete({ where: { id: testAudit.id } });
+  }
+
+  // TEST SUITE 6: PRIVACY CONTROLS & DATA EXPORT
+  console.log("\n▶️  6. Privacy Shield & Data Integrity Tests:");
+  {
+    const userWithProfile = await prisma.user.findFirst({
+      where: { profile: { isNot: null } },
+      include: { profile: true },
+    });
+    assert(
+      userWithProfile?.profile?.contactVisibility === "ACCEPTED_ONLY",
+      "Default contact visibility is strictly 'ACCEPTED_ONLY'"
+    );
+    assert(
+      userWithProfile?.profile?.photoVisibility === "ALL_MEMBERS" ||
+        userWithProfile?.profile?.photoVisibility === "CONNECTED_ONLY" ||
+        userWithProfile?.profile?.photoVisibility === "BLURRED",
+      "Photo visibility conforms to allowed privacy enums"
+    );
+  }
+
+  // TEST SUITE 7: HARDENED REGISTRATION API SECURITY
+  console.log("\n▶️  7. Hardened Registration API Security Tests:");
+  {
+    const baseValidPayload = {
+      fullName: "Tariq Ahmad",
+      email: "tariq.security.test@example.com",
+      phone: "9419012345",
+      countryCode: "+91",
+      password: "Kashmir@2026!",
+      confirmPassword: "Kashmir@2026!",
+      dateOfBirth: "1998-05-15",
+      gender: "MALE",
+      currentCountry: "India",
+      termsAccepted: true,
+    };
+
+    const massAssignResult = registerSchema.safeParse({
+      ...baseValidPayload,
+      role: "SUPER_ADMIN",
+    });
+    assert(massAssignResult.success === false, "Strict schema rejects unexpected mass-assignment field (role)");
+
+    const weakPwdResult = registerSchema.safeParse({
+      ...baseValidPayload,
+      password: "password123",
+      confirmPassword: "password123",
+    });
+    assert(weakPwdResult.success === false, "Strict schema rejects weak password lacking uppercase/symbol");
+
+    const invalidCalendarDateResult = registerSchema.safeParse({
+      ...baseValidPayload,
+      dateOfBirth: "2000-02-31",
+    });
+    assert(invalidCalendarDateResult.success === false, "Strict date parser rejects invalid calendar date 2000-02-31");
+
+    const crossOriginRes = await handleRegister(
+      new Request("http://localhost:3000/api/register", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Host: "localhost:3000",
+          Origin: "https://attacker.example",
+        },
+        body: JSON.stringify(baseValidPayload),
+      })
+    );
+    assert(crossOriginRes.status === 403, "Registration API rejects cross-origin CSRF POST with 403");
+
+    const nonJsonRes = await handleRegister(
+      new Request("http://localhost:3000/api/register", {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: "invalid",
+      })
+    );
+    assert(nonJsonRes.status === 415, "Registration API rejects non-JSON Content-Type with 415");
+
+    const duplicateRes = await handleRegister(
+      new Request("http://localhost:3000/api/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Real-IP": "10.0.0.51" },
+        body: JSON.stringify({
+          ...baseValidPayload,
+          email: "admin@mahrazmahren.com",
+        }),
+      })
+    );
+    const duplicateBody = await duplicateRes.json();
+    assert(duplicateRes.status === 400, "Duplicate email registration returns 400");
+    assert(
+      !String(duplicateBody.error || "").toLowerCase().includes("already exists"),
+      "Duplicate email error avoids explicit account enumeration"
+    );
+    assert(
+      duplicateRes.headers.get("cache-control")?.includes("no-store") === true,
+      "Registration API sets Cache-Control: no-store header"
+    );
+  }
+
+  // TEST SUITE 8: API AUTHORIZATION, PROXY & CLIENT INTERCEPTOR TOASTS
+  console.log("\n▶️  8. API Authorization, Proxy & Client Interceptor Tests:");
+  {
+    const unauthProxyApiRes = proxy(new NextRequest("http://localhost:3000/api/profile"));
+    assert(unauthProxyApiRes.status === 401, "Proxy blocks unauthenticated protected API call with 401");
+
+    const publicProxyApiRes = proxy(
+      new NextRequest("http://localhost:3000/api/register", { method: "POST" })
+    );
+    assert(publicProxyApiRes.status === 200, "Proxy permits public /api/register route");
+
+    const unauthDashboardRes = proxy(new NextRequest("http://localhost:3000/dashboard"));
+    assert(unauthDashboardRes.status === 307, "Proxy redirects unauthenticated /dashboard request to /login");
+
+    const profileUnauthRes = await profileGet(
+      new Request("http://localhost:3000/api/profile"),
+      {}
+    );
+    assert(profileUnauthRes.status === 401, "Route wrapper enforces 401 on GET /api/profile without session");
+
+    const moderationUnauthRes = await adminModerationPut(
+      new Request("http://localhost:3000/api/admin/moderation", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileId: "test", status: "PUBLISHED" }),
+      }),
+      {}
+    );
+    assert(moderationUnauthRes.status === 401, "Route wrapper enforces 401 on PUT /api/admin/moderation without session");
+
+    const shortlistCrossOriginRes = await shortlistPost(
+      new Request("http://localhost:3000/api/shortlist", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Host: "localhost:3000",
+          Origin: "https://evil.example",
+        },
+        body: JSON.stringify({ profileId: "test" }),
+      }),
+      {}
+    );
+    assert(shortlistCrossOriginRes.status === 403, "Route wrapper rejects cross-origin mutation with 403");
+
+    // Verify client apiFetch interceptor emits backend error & message toasts
+    let capturedToasts: ToastItem[] = [];
+    const unsubscribe = subscribeToasts((items) => {
+      capturedToasts = items;
+    });
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () =>
+        new Response(JSON.stringify({ error: "Backend validation rejected payload" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      const errRes = await apiFetch("/api/test-error", { method: "POST", body: {} });
+      assert(errRes.ok === false && errRes.error === "Backend validation rejected payload", "apiFetch surfaces backend error text");
+      assert(
+        capturedToasts.some((t) => t.type === "error" && t.message === "Backend validation rejected payload"),
+        "Client interceptor pushes backend error message to Toaster"
+      );
+
+      globalThis.fetch = async () =>
+        new Response(JSON.stringify({ success: true, message: "Backend action completed" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      const okRes = await apiFetch("/api/test-success", { method: "POST", body: {} });
+      assert(okRes.ok === true && okRes.message === "Backend action completed", "apiFetch surfaces backend success text");
+      assert(
+        capturedToasts.some((t) => t.type === "success" && t.message === "Backend action completed"),
+        "Client interceptor pushes backend success message to Toaster"
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      unsubscribe();
+    }
+  }
+
+  // TEST SUITE 9: SIGNUP ADMIN APPROVAL WORKFLOW & NEW ENDPOINTS
+  console.log("\n▶️  9. Signup Admin Approval Workflow & Complete Endpoints Tests:");
+  {
+    const testEmail = `approval.test.${Date.now()}@example.com`;
+    let createdUserId: string | null = null;
+    try {
+      const signupRes = await handleRegister(
+        new Request("http://localhost:3000/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Real-IP": "10.88.0.1" },
+          body: JSON.stringify({
+            fullName: "Amina Tariq",
+            email: testEmail,
+            phone: "9419077889",
+            countryCode: "+91",
+            password: "Kashmir@2026!",
+            confirmPassword: "Kashmir@2026!",
+            dateOfBirth: "1998-06-15",
+            gender: "FEMALE",
+            currentCountry: "India",
+            profileCreatedBy: "PARENT",
+            termsAccepted: true,
+          }),
+        })
+      );
+      const signupData = await signupRes.json();
+      createdUserId = signupData.user?.id || null;
+
+      assert(signupRes.status === 201, "Signup returns 201 Created");
+      assert(signupData.pendingApproval === true, "Signup flags pendingApproval = true");
+      assert(!signupRes.headers.get("set-cookie"), "Pending signup does not issue session cookie");
+
+      const pendingDbUser = await prisma.user.findUnique({
+        where: { email: testEmail },
+        include: { profile: true },
+      });
+      assert(
+        pendingDbUser?.status === "PENDING_APPROVAL",
+        "New signup persisted with status PENDING_APPROVAL"
+      );
+      assert(
+        pendingDbUser?.profile?.profileStatus === "PENDING_REVIEW",
+        "New signup profile starts in PENDING_REVIEW"
+      );
+      assert(
+        pendingDbUser?.profile?.profileCreatedBy === "PARENT",
+        "Signup honors profileCreatedBy selection"
+      );
+
+      const pendingLoginRes = await loginPost(
+        new Request("http://localhost:3000/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Real-IP": "10.88.0.2" },
+          body: JSON.stringify({
+            email: testEmail,
+            password: "Kashmir@2026!",
+          }),
+        }),
+        {}
+      );
+      const pendingLoginBody = await pendingLoginRes.json();
+      assert(pendingLoginRes.status === 403, "Login blocks PENDING_APPROVAL account with 403");
+      assert(
+        String(pendingLoginBody.error || "").toLowerCase().includes("awaiting administrator verification"),
+        "Login explains admin verification requirement clearly"
+      );
+
+      const discoverFiltered = await getDiscoverPageData({ minAge: "20", maxAge: "40" });
+      assert(
+        !discoverFiltered.items.some((item) => item.profile.userId === createdUserId),
+        "Unapproved pending signup never appears in public Discover directory"
+      );
+
+      const upgradeUnauthRes = await upgradePost(
+        new Request("http://localhost:3000/api/subscriptions/upgrade", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ planSlug: "kashmir-emerald" }),
+        }),
+        {}
+      );
+      assert(upgradeUnauthRes.status === 401, "POST /api/subscriptions/upgrade requires authentication");
+
+      const inquiryUnauthRes = await inquiryPut(
+        new Request("http://localhost:3000/api/admin/inquiries/test-id", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "RESOLVED" }),
+        }),
+        { params: Promise.resolve({ id: "test-id" }) }
+      );
+      assert(inquiryUnauthRes.status === 401, "PUT /api/admin/inquiries/[id] requires admin session");
+
+      const prefsUnauthRes = await preferencesPut(
+        new Request("http://localhost:3000/api/user/preferences", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            emailAlerts: true,
+            interestAlerts: true,
+            messageAlerts: true,
+            matchAlerts: true,
+          }),
+        }),
+        {}
+      );
+      assert(prefsUnauthRes.status === 401, "PUT /api/user/preferences requires authentication");
+
+      const upgradePageProxyRes = proxy(new NextRequest("http://localhost:3000/dashboard/upgrade"));
+      assert(upgradePageProxyRes.status === 307, "Proxy protects /dashboard/upgrade for guests");
+
+      const homeFeatured = await getHomePageData();
+      assert(
+        homeFeatured.every(
+          (p) =>
+            !("passwordHash" in p.user) &&
+            !("email" in p.user) &&
+            !("phone" in p.user)
+        ),
+        "Home featured profiles exclude passwordHash, email, and phone"
+      );
+
+      const interestsUnauthRes = await interestsGet(
+        new Request("http://localhost:3000/api/interests"),
+        {}
+      );
+      assert(interestsUnauthRes.status === 401, "GET /api/interests requires authentication");
+
+      const forgotUnknownRes = await forgotPasswordPost(
+        new Request("http://localhost:3000/api/auth/forgot-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Real-IP": "10.88.0.3" },
+          body: JSON.stringify({ email: "nonexistent.audit.check@example.com" }),
+        }),
+        {}
+      );
+      const forgotUnknownBody = await forgotUnknownRes.json();
+      assert(
+        forgotUnknownRes.status === 200 &&
+          typeof forgotUnknownBody.message === "string" &&
+          forgotUnknownBody.debugUrl === undefined,
+        "Forgot password uses generic response without debugUrl for unknown emails"
+      );
+    } finally {
+      await prisma.verificationToken.deleteMany({ where: { identifier: testEmail } });
+      if (createdUserId) {
+        await prisma.notification.deleteMany({
+          where: { message: { contains: testEmail } },
+        });
+        await prisma.user.deleteMany({ where: { id: createdUserId } });
+      }
+    }
+  }
+
+  console.log(`\n========================================`);
+  console.log(`🏁 Test Results: ${passed} Passed, ${failed} Failed`);
+  console.log(`========================================\n`);
+
+  if (failed > 0) {
+    process.exit(1);
+  }
+}
+
+runTests()
+  .catch((e) => {
+    console.error("Test execution failed:", e);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

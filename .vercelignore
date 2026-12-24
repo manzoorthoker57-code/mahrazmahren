@@ -1,0 +1,15 @@
+node_modules
+.next
+.vercel
+.env
+.env.*
+!.env.example
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+backend/prisma/dev.db
+*.tsbuildinfo
+.DS_Store
+coverage
+tests

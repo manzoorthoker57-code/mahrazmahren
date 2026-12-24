@@ -1,0 +1,221 @@
+@import "tailwindcss";
+
+:root {
+  --background: #faf7f0;
+  --foreground: #14221b;
+  --card: #ffffff;
+  --card-foreground: #14221b;
+  --popover: #ffffff;
+  --popover-foreground: #14221b;
+  --primary: #0a2a1e;
+  --primary-foreground: #faf7f0;
+  --secondary: #f3ecdd;
+  --secondary-foreground: #0a2a1e;
+  --muted: #efe7d4;
+  --muted-foreground: #5e6d63;
+  --accent: #c99c33;
+  --accent-foreground: #0a2a1e;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --border: #e5dac0;
+  --input: #e5dac0;
+  --ring: #c99c33;
+  --radius: 0.75rem;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+  min-height: 100vh;
+}
+
+h1,
+h2,
+h3,
+.font-serif {
+  font-family: Georgia, "Palatino Linotype", "Book Antiqua", "Times New Roman", serif;
+}
+
+/* Kashmiri Heritage Colors */
+.bg-kashmir-emerald {
+  background-color: #0a2a1e;
+}
+
+.text-kashmir-gold {
+  color: #c99c33;
+}
+
+.border-kashmir-gold {
+  border-color: #d4af37;
+}
+
+.bg-kashmir-gold {
+  background-color: #d4af37;
+}
+
+/* Khatamband geometric wooden ceiling lattice motif (pure CSS) */
+.kv-khatamband-bg {
+  background-image:
+    linear-gradient(30deg, rgba(212, 175, 55, 0.08) 12%, transparent 12.5%, transparent 87%, rgba(212, 175, 55, 0.08) 87.5%, rgba(212, 175, 55, 0.08)),
+    linear-gradient(150deg, rgba(212, 175, 55, 0.08) 12%, transparent 12.5%, transparent 87%, rgba(212, 175, 55, 0.08) 87.5%, rgba(212, 175, 55, 0.08)),
+    linear-gradient(30deg, rgba(212, 175, 55, 0.08) 12%, transparent 12.5%, transparent 87%, rgba(212, 175, 55, 0.08) 87.5%, rgba(212, 175, 55, 0.08)),
+    linear-gradient(150deg, rgba(212, 175, 55, 0.08) 12%, transparent 12.5%, transparent 87%, rgba(212, 175, 55, 0.08) 87.5%, rgba(212, 175, 55, 0.08)),
+    linear-gradient(60deg, rgba(212, 175, 55, 0.05) 25%, transparent 25.5%, transparent 75%, rgba(212, 175, 55, 0.05) 75%, rgba(212, 175, 55, 0.05)),
+    linear-gradient(60deg, rgba(212, 175, 55, 0.05) 25%, transparent 25.5%, transparent 75%, rgba(212, 175, 55, 0.05) 75%, rgba(212, 175, 55, 0.05));
+  background-size: 48px 84px;
+  background-position: 0 0, 0 0, 24px 42px, 24px 42px, 0 0, 24px 42px;
+}
+
+.kv-parchment-tint {
+  background: radial-gradient(circle at top right, rgba(212, 175, 55, 0.12), transparent 52%),
+    radial-gradient(circle at bottom left, rgba(15, 56, 42, 0.06), transparent 50%),
+    #faf7f0;
+}
+
+/* Ornamental Gold Divider */
+.kv-ornamental-rule {
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(212, 175, 55, 0.55) 50%, transparent 100%);
+}
+
+/* Royal Card Elevation & Transitions */
+.kashmiri-border {
+  border: 1px solid rgba(201, 156, 51, 0.5);
+  box-shadow: 0 8px 28px -6px rgba(10, 42, 30, 0.08);
+}
+
+.kv-card-royal {
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 320ms ease;
+}
+
+.kv-card-royal:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 22px 44px -16px rgba(10, 42, 30, 0.16), 0 0 0 1px rgba(212, 175, 55, 0.45);
+}
+
+.kashmiri-gradient {
+  background: linear-gradient(135deg, #071e16 0%, #0b2a1f 52%, #144634 100%);
+}
+
+.kashmiri-gold-gradient {
+  background: linear-gradient(135deg, #c99c33 0%, #f1d47a 48%, #bd8b22 100%);
+}
+
+/* Glassmorphism Cards */
+.glass-card {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+}
+
+.kv-glass-emerald {
+  background: rgba(11, 42, 31, 0.72);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(212, 175, 55, 0.32);
+}
+
+/* Refined Motion Keyframes */
+@keyframes kvFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes kvScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes kvFloatSlow {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes kvShimmerGold {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.kv-animate-fade-up {
+  animation: kvFadeUp 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kv-animate-scale {
+  animation: kvScaleIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kv-animate-float {
+  animation: kvFloatSlow 6s ease-in-out infinite;
+}
+
+.kv-stagger-1 {
+  animation-delay: 80ms;
+}
+
+.kv-stagger-2 {
+  animation-delay: 160ms;
+}
+
+.kv-stagger-3 {
+  animation-delay: 240ms;
+}
+
+.kv-stagger-4 {
+  animation-delay: 320ms;
+}
+
+.kv-zari-shimmer {
+  background-size: 200% 100%;
+  animation: kvShimmerGold 6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kv-animate-fade-up,
+  .kv-animate-scale,
+  .kv-animate-float,
+  .kv-zari-shimmer {
+    animation: none !important;
+  }
+  .kv-card-royal {
+    transition: none !important;
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #faf7f0;
+}
+::-webkit-scrollbar-thumb {
+  background: #c59b27;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #0a2a1e;
+}

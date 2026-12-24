@@ -1,0 +1,315 @@
+import { prisma, SAFE_MEMBER_SELECT } from "@backend/lib/prisma";
+import { calculateAge, getSession } from "@backend/lib/auth";
+import { calculateCompatibility } from "@backend/lib/compatibility";
+
+export interface DiscoverFilters {
+  gender?: string;
+  minAge?: string;
+  maxAge?: string;
+  district?: string;
+  education?: string;
+  profession?: string;
+  q?: string;
+  sort?: string;
+}
+
+export async function getDiscoverPageData(params: DiscoverFilters) {
+  const session = await getSession();
+
+  let currentUserProfile: any = null;
+  let userShortlistedIds = new Set<string>();
+  const excludedUserIds: string[] = [];
+
+  if (session) {
+    excludedUserIds.push(session.userId);
+    const [ownProfile, shortlists, blocks] = await Promise.all([
+      prisma.matrimonialProfile.findUnique({
+        where: { userId: session.userId },
+        include: {
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              dateOfBirth: true,
+              gender: true,
+              currentCountry: true,
+            },
+          },
+          partnerPreference: true,
+        },
+      }),
+      prisma.shortlist.findMany({
+        where: { userId: session.userId },
+        select: { profileId: true },
+      }),
+      prisma.block.findMany({
+        where: {
+          OR: [{ blockerId: session.userId }, { blockedId: session.userId }],
+        },
+        select: { blockerId: true, blockedId: true },
+      }),
+    ]);
+
+    currentUserProfile = ownProfile;
+    userShortlistedIds = new Set(shortlists.map((s) => s.profileId));
+    for (const block of blocks) {
+      excludedUserIds.push(
+        block.blockerId === session.userId ? block.blockedId : block.blockerId
+      );
+    }
+  }
+
+  const whereClause: any = {
+    profileStatus: "PUBLISHED",
+    user: {
+      status: "ACTIVE",
+      ...(params.gender ? { gender: params.gender } : {}),
+    },
+  };
+
+  if (excludedUserIds.length > 0) {
+    whereClause.userId = { notIn: excludedUserIds };
+  }
+
+  if (params.district && params.district !== "" && params.district !== "Other") {
+    whereClause.district = params.district;
+  }
+
+  if (params.education && params.education !== "") {
+    whereClause.highestEducation = { contains: params.education };
+  }
+
+  if (params.profession && params.profession !== "") {
+    whereClause.profession = { contains: params.profession };
+  }
+
+  if (params.q) {
+    whereClause.OR = [
+      { headline: { contains: params.q } },
+      { bio: { contains: params.q } },
+      { city: { contains: params.q } },
+      { district: { contains: params.q } },
+      { profession: { contains: params.q } },
+      { institution: { contains: params.q } },
+    ];
+  }
+
+  const profiles = await prisma.matrimonialProfile.findMany({
+    where: whereClause,
+    include: {
+      user: {
+        select: {
+          id: true,
+          fullName: true,
+          dateOfBirth: true,
+          gender: true,
+          currentCountry: true,
+        },
+      },
+      photos: {
+        where: { isApproved: true },
+        orderBy: { isPrimary: "desc" },
+      },
+      partnerPreference: true,
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  const minAgeNum = params.minAge ? Number.parseInt(params.minAge, 10) : NaN;
+  const maxAgeNum = params.maxAge ? Number.parseInt(params.maxAge, 10) : NaN;
+
+  const enrichedItems = profiles
+    .map((p) => {
+      const age = calculateAge(new Date(p.user.dateOfBirth));
+      return {
+        profile: p,
+        age,
+        compatibility: currentUserProfile
+          ? calculateCompatibility(currentUserProfile, p)
+          : undefined,
+        initialShortlisted: userShortlistedIds.has(p.id),
+      };
+    })
+    .filter((item) => {
+      if (Number.isFinite(minAgeNum) && item.age < minAgeNum) return false;
+      if (Number.isFinite(maxAgeNum) && item.age > maxAgeNum) return false;
+      return true;
+    });
+
+  if (params.sort === "compatibility" && currentUserProfile) {
+    enrichedItems.sort(
+      (a, b) => (b.compatibility?.totalScore || 0) - (a.compatibility?.totalScore || 0)
+    );
+  }
+
+  return {
+    currentUserId: session?.userId || null,
+    items: enrichedItems,
+  };
+}
+
+export async function getProfileDetailPageData(id: string) {
+  const session = await getSession();
+
+  const profile = await prisma.matrimonialProfile.findUnique({
+    where: { id },
+    include: {
+      user: {
+        select: {
+          id: true,
+          fullName: true,
+          dateOfBirth: true,
+          gender: true,
+          currentCountry: true,
+          email: true,
+          phone: true,
+          countryCode: true,
+          status: true,
+          isEmailVerified: true,
+        },
+      },
+      photos: {
+        where: { isApproved: true },
+        orderBy: { isPrimary: "desc" },
+      },
+      partnerPreference: true,
+    },
+  });
+
+  if (!profile) {
+    return null;
+  }
+
+  const isOwnProfile = session?.userId === profile.userId;
+  const isAdmin =
+    session?.role === "ADMIN" ||
+    session?.role === "SUPER_ADMIN" ||
+    session?.role === "MODERATOR";
+
+  if (!isOwnProfile && !isAdmin) {
+    if (profile.user.status !== "ACTIVE" || profile.profileStatus !== "PUBLISHED") {
+      return null;
+    }
+  }
+
+  if (session && !isOwnProfile) {
+    const blocked = await prisma.block.findFirst({
+      where: {
+        OR: [
+          { blockerId: session.userId, blockedId: profile.userId },
+          { blockerId: profile.userId, blockedId: session.userId },
+        ],
+      },
+      select: { id: true },
+    });
+
+    if (blocked) {
+      return null;
+    }
+  }
+
+  if (!isOwnProfile) {
+    await prisma.matrimonialProfile.update({
+      where: { id: profile.id },
+      data: { viewsCount: { increment: 1 } },
+    });
+  }
+
+  let isMutualMatch = false;
+  let currentUserProfile = null;
+  let hasShortlisted = false;
+  let interestSummary: {
+    id: string;
+    status: string;
+    direction: "SENT" | "RECEIVED";
+  } | null = null;
+
+  if (session) {
+    const [ownProfile, match, shortlist, sentInterest, receivedInterest] = await Promise.all([
+      prisma.matrimonialProfile.findUnique({
+        where: { userId: session.userId },
+        include: {
+          user: { select: SAFE_MEMBER_SELECT },
+          partnerPreference: true,
+        },
+      }),
+      prisma.match.findFirst({
+        where: {
+          OR: [
+            { user1Id: session.userId, user2Id: profile.userId },
+            { user1Id: profile.userId, user2Id: session.userId },
+          ],
+        },
+      }),
+      prisma.shortlist.findUnique({
+        where: {
+          userId_profileId: {
+            userId: session.userId,
+            profileId: profile.id,
+          },
+        },
+        select: { id: true },
+      }),
+      prisma.interest.findUnique({
+        where: {
+          senderId_receiverId: {
+            senderId: session.userId,
+            receiverId: profile.userId,
+          },
+        },
+        select: { id: true, status: true },
+      }),
+      prisma.interest.findUnique({
+        where: {
+          senderId_receiverId: {
+            senderId: profile.userId,
+            receiverId: session.userId,
+          },
+        },
+        select: { id: true, status: true },
+      }),
+    ]);
+
+    currentUserProfile = ownProfile;
+    isMutualMatch = Boolean(match);
+    hasShortlisted = Boolean(shortlist);
+
+    if (sentInterest) {
+      interestSummary = { id: sentInterest.id, status: sentInterest.status, direction: "SENT" };
+    } else if (receivedInterest) {
+      interestSummary = {
+        id: receivedInterest.id,
+        status: receivedInterest.status,
+        direction: "RECEIVED",
+      };
+    }
+  }
+
+  const sanitizedProfile =
+    isOwnProfile || isMutualMatch || isAdmin
+      ? profile
+      : {
+          ...profile,
+          user: {
+            ...profile.user,
+            email: "",
+            phone: null,
+          },
+        };
+
+  const age = calculateAge(new Date(profile.user.dateOfBirth));
+  const compatibility = currentUserProfile
+    ? calculateCompatibility(currentUserProfile, profile)
+    : null;
+
+  return {
+    profile: sanitizedProfile,
+    age,
+    isMutualMatch,
+    compatibility,
+    isAuthenticated: Boolean(session),
+    isOwnProfile,
+    hasShortlisted,
+    interestSummary,
+  };
+}
