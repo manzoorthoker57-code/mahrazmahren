@@ -90,15 +90,31 @@ export default function ProfileWizardPage() {
   });
 
   useEffect(() => {
+    function replaceNullsWithEmptyStrings<T extends Record<string, any>>(obj: T): Partial<T> {
+      const cleaned: Record<string, any> = {};
+      for (const [k, v] of Object.entries(obj)) {
+        if (v !== null && v !== undefined) {
+          cleaned[k] = v;
+        }
+      }
+      return cleaned as Partial<T>;
+    }
+
     async function loadProfile() {
       try {
         const res = await apiClient.get<{ profile: any }>("/api/profile");
         if (res.ok && res.data?.profile) {
           const profile = res.data.profile;
+          const cleanedProfile = replaceNullStringsForInputs(profile);
           setFormData((prev: any) => ({
             ...prev,
-            ...profile,
-            partnerPreference: profile.partnerPreference || prev.partnerPreference,
+            ...cleanedProfile,
+            partnerPreference: {
+              ...prev.partnerPreference,
+              ...(profile.partnerPreference
+                ? replaceNullsWithEmptyStrings(profile.partnerPreference)
+                : {}),
+            },
             photoUrl: profile.photos?.[0]?.url || prev.photoUrl,
           }));
         }
@@ -106,19 +122,100 @@ export default function ProfileWizardPage() {
         setLoading(false);
       }
     }
+
+    function replaceNullStringsForInputs(profile: Record<string, any>) {
+      const out: Record<string, any> = {};
+      for (const [key, val] of Object.entries(profile)) {
+        if (
+          key === "id" ||
+          key === "userId" ||
+          key === "user" ||
+          key === "photos" ||
+          key === "partnerPreference" ||
+          key === "createdAt" ||
+          key === "updatedAt" ||
+          key === "verifiedAt" ||
+          key === "profileStatus" ||
+          key === "rejectionReason" ||
+          key === "viewsCount" ||
+          key === "completionPercentage"
+        ) {
+          continue;
+        }
+        out[key] = val === null ? "" : val;
+      }
+      return out;
+    }
+
     loadProfile();
   }, [router]);
+
+  const buildProfilePayload = () => ({
+    profileCreatedBy: formData.profileCreatedBy || "SELF",
+    headline: formData.headline ?? "",
+    bio: formData.bio ?? "",
+    maritalStatus: formData.maritalStatus || "NEVER_MARRIED",
+    height: formData.height,
+    physicalStatus: formData.physicalStatus || "NORMAL",
+    state: formData.state ?? "Jammu & Kashmir",
+    district: formData.district ?? "Srinagar",
+    city: formData.city ?? "",
+    nativePlace: formData.nativePlace ?? "",
+    community: formData.community ?? "Sunni",
+    motherTongue: formData.motherTongue ?? "Kashmiri",
+    languagesKnown: formData.languagesKnown ?? "",
+    willingnessToRelocate: formData.willingnessToRelocate ?? "WITHIN_KASHMIR",
+    highestEducation: formData.highestEducation ?? "",
+    educationDetails: formData.educationDetails ?? "",
+    institution: formData.institution ?? "",
+    profession: formData.profession ?? "",
+    employmentType: formData.employmentType ?? "PRIVATE_SECTOR",
+    employer: formData.employer ?? "",
+    annualIncome: formData.annualIncome ?? "",
+    incomePrivate: Boolean(formData.incomePrivate),
+    workLocation: formData.workLocation ?? "",
+    familyType: formData.familyType ?? "NUCLEAR",
+    familyValues: formData.familyValues ?? "MODERATE",
+    fathersOccupation: formData.fathersOccupation ?? "",
+    mothersOccupation: formData.mothersOccupation ?? "",
+    siblingsDetails: formData.siblingsDetails ?? "",
+    familyLocation: formData.familyLocation ?? "",
+    familyContactPreference: formData.familyContactPreference ?? "PARENTS",
+    diet: formData.diet ?? "HALAL",
+    smoking: formData.smoking ?? "NO",
+    drinking: formData.drinking ?? "NO",
+    hobbies: formData.hobbies ?? "",
+    religiousPractice: formData.religiousPractice ?? "PRACTICING",
+    marriageIntentions: formData.marriageIntentions ?? "",
+    photoVisibility: formData.photoVisibility || "ALL_MEMBERS",
+    contactVisibility: formData.contactVisibility || "ACCEPTED_ONLY",
+    partnerPreference: formData.partnerPreference
+      ? {
+          minAge: formData.partnerPreference.minAge,
+          maxAge: formData.partnerPreference.maxAge,
+          minHeight: formData.partnerPreference.minHeight,
+          maxHeight: formData.partnerPreference.maxHeight,
+          maritalStatus: formData.partnerPreference.maritalStatus ?? "NEVER_MARRIED",
+          districts: formData.partnerPreference.districts ?? "",
+          education: formData.partnerPreference.education ?? "",
+          profession: formData.partnerPreference.profession ?? "",
+          languages: formData.partnerPreference.languages ?? "",
+          relocationPreference: formData.partnerPreference.relocationPreference ?? "",
+          notes: formData.partnerPreference.notes ?? "",
+        }
+      : undefined,
+  });
 
   const saveCurrentStep = async (nextStep?: number, showToast = true) => {
     setSaving(true);
     setSavedMessage("");
 
     try {
-      const res = await apiClient.put("/api/profile", formData, {
+      const res = await apiClient.put("/api/profile", buildProfilePayload(), {
         toastSuccess: showToast,
       });
 
-      if (formData.photoUrl) {
+      if (res.ok && step === 7 && formData.photoUrl) {
         await apiClient.post(
           "/api/profile/photo",
           { url: formData.photoUrl, isPrimary: true },

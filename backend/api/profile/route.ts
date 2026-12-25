@@ -1,61 +1,6 @@
-import { z } from "zod";
 import { prisma } from "@backend/lib/prisma";
 import { jsonSuccess, parseSafeJsonObject, withApiAuth } from "@backend/lib/api-auth";
-
-const partnerPrefSchema = z.object({
-  minAge: z.coerce.number().int().min(18).max(100).optional(),
-  maxAge: z.coerce.number().int().min(18).max(100).optional(),
-  minHeight: z.coerce.number().int().min(100).max(250).optional(),
-  maxHeight: z.coerce.number().int().min(100).max(250).optional(),
-  maritalStatus: z.string().trim().max(60).optional(),
-  districts: z.string().trim().max(500).optional(),
-  education: z.string().trim().max(200).optional(),
-  profession: z.string().trim().max(200).optional(),
-  languages: z.string().trim().max(200).optional(),
-  relocationPreference: z.string().trim().max(120).optional(),
-  notes: z.string().trim().max(1000).optional(),
-});
-
-const profileUpdateSchema = z.object({
-  profileCreatedBy: z.enum(["SELF", "PARENT", "SIBLING", "GUARDIAN", "RELATIVE"]).optional(),
-  headline: z.string().trim().max(200).optional(),
-  bio: z.string().trim().max(3000).optional(),
-  maritalStatus: z.enum(["NEVER_MARRIED", "DIVORCED", "WIDOWED", "AWAITING_DIVORCE"]).optional(),
-  height: z.coerce.number().int().min(100).max(250).optional(),
-  state: z.string().trim().max(100).optional(),
-  district: z.string().trim().max(100).optional(),
-  city: z.string().trim().max(100).optional(),
-  nativePlace: z.string().trim().max(150).optional(),
-  community: z.string().trim().max(100).optional(),
-  motherTongue: z.string().trim().max(100).optional(),
-  languagesKnown: z.string().trim().max(300).optional(),
-  willingnessToRelocate: z.string().trim().max(100).optional(),
-  highestEducation: z.string().trim().max(150).optional(),
-  educationDetails: z.string().trim().max(300).optional(),
-  institution: z.string().trim().max(200).optional(),
-  profession: z.string().trim().max(150).optional(),
-  employmentType: z.string().trim().max(100).optional(),
-  employer: z.string().trim().max(200).optional(),
-  annualIncome: z.string().trim().max(100).optional(),
-  incomePrivate: z.boolean().optional(),
-  workLocation: z.string().trim().max(150).optional(),
-  familyType: z.string().trim().max(100).optional(),
-  familyValues: z.string().trim().max(100).optional(),
-  fathersOccupation: z.string().trim().max(200).optional(),
-  mothersOccupation: z.string().trim().max(200).optional(),
-  siblingsDetails: z.string().trim().max(500).optional(),
-  familyLocation: z.string().trim().max(200).optional(),
-  familyContactPreference: z.string().trim().max(100).optional(),
-  diet: z.string().trim().max(100).optional(),
-  smoking: z.string().trim().max(50).optional(),
-  drinking: z.string().trim().max(50).optional(),
-  hobbies: z.string().trim().max(500).optional(),
-  religiousPractice: z.string().trim().max(100).optional(),
-  marriageIntentions: z.string().trim().max(1000).optional(),
-  photoVisibility: z.enum(["ALL_MEMBERS", "CONNECTED_ONLY", "BLURRED"]).optional(),
-  contactVisibility: z.enum(["ACCEPTED_ONLY", "PREMIUM_ONLY", "REQUEST_ONLY"]).optional(),
-  partnerPreference: partnerPrefSchema.optional(),
-});
+import { profileUpdateSchema } from "@backend/lib/profile-validation";
 
 export const GET = withApiAuth(async (_req, _ctx, { session }) => {
   const profile = await prisma.matrimonialProfile.findUnique({
@@ -137,6 +82,7 @@ export const PUT = withApiAuth(async (req, _ctx, { session }) => {
       bio: body.bio || "",
       maritalStatus: body.maritalStatus || "NEVER_MARRIED",
       height: body.height || 165,
+      physicalStatus: body.physicalStatus || "NORMAL",
       state: body.state || "Jammu & Kashmir",
       district: body.district || "Srinagar",
       city: body.city || "",
@@ -177,6 +123,7 @@ export const PUT = withApiAuth(async (req, _ctx, { session }) => {
       bio: body.bio,
       maritalStatus: body.maritalStatus,
       height: body.height,
+      physicalStatus: body.physicalStatus,
       state: body.state,
       district: body.district,
       city: body.city,

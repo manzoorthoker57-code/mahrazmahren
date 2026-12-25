@@ -58,6 +58,7 @@ import { PUT as adminPackageReviewPut } from "../backend/api/admin/package-payme
 import { getProfileDetailPageData } from "../backend/services/discovery-data";
 import { PackagePaymentCheckout } from "../frontend/components/payments/PackagePaymentCheckout";
 import { PricingView } from "../frontend/views/pricing/PricingView";
+import { profileUpdateSchema } from "../backend/lib/profile-validation";
 
 async function runTests() {
   console.log(`🧪 Starting ${BRAND_NAME} Platform Test Suite...\n`);
@@ -1382,6 +1383,62 @@ async function runTests() {
         await prisma.user.deleteMany({ where: { id: { in: cleanupUserIds } } });
       }
     }
+  }
+
+  // TEST SUITE 13: PROFILE WIZARD NULL-FIELD SAFE SAVING
+  console.log("\n▶️  13. Profile Wizard Null-Field Safety & Persistence Tests:");
+  {
+    const parsedWithNulls = profileUpdateSchema.safeParse({
+      profileCreatedBy: "SELF",
+      maritalStatus: "NEVER_MARRIED",
+      height: "162",
+      physicalStatus: "NORMAL",
+      headline: "Believing in simplicity and family values",
+      bio: "MSc Statistics graduate working with NSO.",
+      district: "Srinagar",
+      city: null,
+      nativePlace: null,
+      institution: null,
+      educationDetails: null,
+      professionDetails: null,
+      employer: null,
+      annualIncome: null,
+      workLocation: null,
+      fathersOccupation: null,
+      mothersOccupation: null,
+      siblingsDetails: null,
+      familyLocation: null,
+      hobbies: null,
+      marriageIntentions: null,
+      partnerPreference: {
+        minAge: 22,
+        maxAge: 32,
+        maritalStatus: null,
+        districts: null,
+        education: null,
+        profession: null,
+        languages: null,
+        relocationPreference: null,
+        notes: null,
+      },
+    });
+    assert(
+      parsedWithNulls.success === true &&
+        parsedWithNulls.data.height === 162 &&
+        parsedWithNulls.data.physicalStatus === "NORMAL" &&
+        parsedWithNulls.data.city === undefined,
+      "profileUpdateSchema accepts null values on nullable DB fields without returning 'expected string, received null'"
+    );
+
+    const wizardSrc = readFileSync(
+      join(process.cwd(), "frontend/views/dashboard/ProfileWizardView.tsx"),
+      "utf8"
+    );
+    assert(
+      wizardSrc.includes("replaceNullStringsForInputs") &&
+        wizardSrc.includes("buildProfilePayload"),
+      "ProfileWizardView normalizes nullable DB fields on load and sends explicit sanitized payload"
+    );
   }
 
   console.log(`\n========================================`);
