@@ -95,14 +95,14 @@ function ResetPasswordForm() {
 
             <div>
               <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
-                New Password (min 8 chars)
+                New Password (min 5 chars)
               </label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
                 <input
                   type="password"
                   required
-                  minLength={8}
+                  minLength={5}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
@@ -120,7 +120,7 @@ function ResetPasswordForm() {
                 <input
                   type="password"
                   required
-                  minLength={8}
+                  minLength={5}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="••••••••"

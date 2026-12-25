@@ -70,13 +70,7 @@ export default function RegisterView() {
   };
 
   const currentAge = calculateClientAge(formData.dateOfBirth);
-
-  const passwordChecks = [
-    { label: "8+ characters", ok: formData.password.length >= 8 },
-    { label: "Uppercase", ok: /[A-Z]/.test(formData.password) },
-    { label: "Lowercase & Number", ok: /[a-z]/.test(formData.password) && /\d/.test(formData.password) },
-    { label: "Symbol", ok: /[^A-Za-z0-9]/.test(formData.password) },
-  ];
+  const meetsPasswordLength = formData.password.length >= 5;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,6 +79,14 @@ export default function RegisterView() {
 
     if (currentAge < 18) {
       const msg = "You must be at least 18 years old to register.";
+      setError(msg);
+      toast.error(msg);
+      setLoading(false);
+      return;
+    }
+
+    if (formData.password.length < 5) {
+      const msg = "Password must be at least 5 characters.";
       setError(msg);
       toast.error(msg);
       setLoading(false);
@@ -359,26 +361,23 @@ export default function RegisterView() {
               name="password"
               autoComplete="new-password"
               required
-              minLength={8}
+              minLength={5}
               maxLength={72}
               value={formData.password}
               onChange={(e) => setFormData({ ...formData, password: e.target.value })}
               placeholder="••••••••"
             />
             <div className="flex flex-wrap gap-2 mt-2.5">
-              {passwordChecks.map((check) => (
-                <span
-                  key={check.label}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
-                    check.ok
-                      ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                      : "bg-stone-100 text-stone-500 border border-stone-200"
-                  }`}
-                >
-                  <CheckCircle2 className="w-3 h-3" />
-                  {check.label}
-                </span>
-              ))}
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                  meetsPasswordLength
+                    ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                    : "bg-stone-100 text-stone-500 border border-stone-200"
+                }`}
+              >
+                <CheckCircle2 className="w-3 h-3" />
+                Minimum 5 characters (letters, numbers, or symbols)
+              </span>
             </div>
           </div>
 

@@ -51,7 +51,7 @@ export function DashboardView({
             </div>
 
             <h1 className="font-serif text-3xl sm:text-4xl font-bold text-amber-50">
-              Assalamu Alaikum, {user.fullName}
+              Welcome back, {user.fullName}
             </h1>
             <p className="text-stone-300 text-sm">
               {userAge} yrs • {profile?.district || "Kashmir"}, {profile?.highestEducation || "Graduate"} • {profile?.profession || "Member"}

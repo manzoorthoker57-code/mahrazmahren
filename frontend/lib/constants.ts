@@ -48,6 +48,24 @@ export const PROFESSIONS = [
   "Other Professional",
 ] as const;
 
+export const DISCOVER_PROFESSIONS = [
+  "Government Employee",
+  "Private Sector Employee",
+  "Doctor",
+  "Engineer",
+  "Teacher / Professor",
+  "Business Owner",
+  "Lawyer",
+  "Accountant",
+  "IT Professional",
+  "Healthcare Professional",
+  "Banking Professional",
+  "Entrepreneur",
+  "Self Employed",
+  "Student",
+  "Other",
+] as const;
+
 export const MARITAL_STATUSES = [
   { value: "NEVER_MARRIED", label: "Never Married" },
   { value: "DIVORCED", label: "Divorced" },

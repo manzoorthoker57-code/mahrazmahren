@@ -102,7 +102,7 @@ export function PricingView({ isSignedIn, plans }: { isSignedIn: boolean; plans:
                         : "bg-stone-100 hover:bg-emerald-900 hover:text-white text-emerald-950"
                     }`}
                   >
-                    Get Started
+                    {plan.price === 0 ? "Register for Free" : "Get Started"}
                   </Link>
                 )}
               </div>

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Search, Users, FilterX } from "lucide-react";
-import { KASHMIR_DISTRICTS } from "@frontend/lib/constants";
+import { KASHMIR_DISTRICTS, DISCOVER_PROFESSIONS } from "@frontend/lib/constants";
 import { ProfileCard } from "@frontend/components/discovery/ProfileCard";
 
 export interface DiscoverItem {
@@ -23,8 +23,6 @@ export function DiscoverView({
     district?: string;
     education?: string;
     profession?: string;
-    q?: string;
-    sort?: string;
   };
 }) {
   const profiles = items;
@@ -56,7 +54,7 @@ export function DiscoverView({
         <form
           method="GET"
           action="/discover"
-          className="pt-5 border-t border-amber-400/20 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
+          className="pt-5 border-t border-amber-400/20 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
         >
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-200 mb-1">
@@ -140,44 +138,24 @@ export function DiscoverView({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-200 mb-1">
+            <label
+              htmlFor="discover-profession"
+              className="block text-[11px] font-bold uppercase tracking-wider text-amber-200 mb-1"
+            >
               Profession
             </label>
-            <input
-              type="text"
+            <select
+              id="discover-profession"
               name="profession"
               defaultValue={params.profession || ""}
-              placeholder="e.g. Doctor, Engineer..."
-              className="w-full p-2.5 bg-white text-stone-900 rounded-xl text-xs font-medium outline-hidden"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-200 mb-1">
-              Keyword
-            </label>
-            <input
-              type="text"
-              name="q"
-              defaultValue={params.q || ""}
-              placeholder="Search city, bio, college..."
-              className="w-full p-2.5 bg-white text-stone-900 rounded-xl text-xs font-medium outline-hidden"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-200 mb-1">
-              Sort Order
-            </label>
-            <select
-              name="sort"
-              defaultValue={params.sort || "newest"}
               className="w-full p-2.5 bg-white text-stone-900 rounded-xl text-xs font-medium outline-hidden"
             >
-              <option value="newest">Recently Updated</option>
-              {currentUserId && (
-                <option value="compatibility">Highest Compatibility</option>
-              )}
+              <option value="">Any Profession</option>
+              {DISCOVER_PROFESSIONS.map((prof) => (
+                <option key={prof} value={prof}>
+                  {prof}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -208,7 +186,7 @@ export function DiscoverView({
             No Matching Profiles Found
           </h3>
           <p className="text-stone-500 text-sm max-w-md mx-auto">
-            Try adjusting your age range, district, or keyword criteria to explore more verified profiles.
+            Try adjusting your age range, district, education, or profession criteria to explore more verified profiles.
           </p>
           <Link
             href="/discover"

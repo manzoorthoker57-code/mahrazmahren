@@ -141,7 +141,7 @@ export function Navbar({ user }: NavbarProps) {
                   className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-amber-50 bg-[#0F382A] hover:bg-[#164E3A] border border-amber-600/40 rounded-xl shadow-xs transition-all duration-200 hover:shadow-md"
                 >
                   <Sparkles className="w-4 h-4 text-amber-400" />
-                  Create Profile
+                  Register for Free
                 </Link>
               </div>
             )}
@@ -257,9 +257,9 @@ export function Navbar({ user }: NavbarProps) {
                 <Link
                   href="/register"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="text-center py-2.5 px-4 font-semibold text-amber-50 bg-[#0F382A] rounded-xl shadow-xs"
+                  className="text-center py-2.5 px-3 text-sm font-semibold text-amber-50 bg-[#0F382A] rounded-xl shadow-xs"
                 >
-                  Register
+                  Register for Free
                 </Link>
               </div>
             )}

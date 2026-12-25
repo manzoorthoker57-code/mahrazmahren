@@ -13,7 +13,7 @@ import { POST as loginPost } from "../backend/api/auth/login/route";
 import { POST as upgradePost } from "../backend/api/subscriptions/upgrade/route";
 import { PUT as inquiryPut } from "../backend/api/admin/inquiries/[id]/route";
 import { PUT as preferencesPut } from "../backend/api/user/preferences/route";
-import { getDiscoverPageData } from "../backend/services/discovery-data";
+import { getDiscoverPageData, buildProfessionWhereFilter } from "../backend/services/discovery-data";
 import { getHomePageData } from "../backend/services/site-data";
 import { GET as interestsGet } from "../backend/api/interests/route";
 import { readFileSync } from "node:fs";
@@ -23,7 +23,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { POST as forgotPasswordPost } from "../backend/api/auth/forgot-password/route";
 import { apiFetch } from "../frontend/lib/api-client";
 import { subscribeToasts, type ToastItem } from "../frontend/lib/toast-bus";
+import { DISCOVER_PROFESSIONS } from "../frontend/lib/constants";
 import { PasswordInput, getPasswordVisibilityState } from "../frontend/components/ui/PasswordInput";
+import { DiscoverView } from "../frontend/views/discover/DiscoverView";
+import { ContactView } from "../frontend/views/contact/ContactView";
+import { Footer } from "../frontend/components/layout/Footer";
+import { DashboardView } from "../frontend/views/dashboard/DashboardView";
 
 async function runTests() {
   console.log(`🧪 Starting ${BRAND_NAME} Platform Test Suite...\n`);
@@ -212,11 +217,20 @@ async function runTests() {
     });
     assert(massAssignResult.success === false, "Strict schema rejects unexpected mass-assignment field (role)");
 
-    const weakPwdResult = registerSchema.safeParse({
+    const shortPwdResult = registerSchema.safeParse({
       ...baseValidPayload,
-      password: "password123",
+      password: "1234",
     });
-    assert(weakPwdResult.success === false, "Strict schema rejects weak password lacking uppercase/symbol");
+    assert(shortPwdResult.success === false, "Strict schema rejects password shorter than 5 characters (1234)");
+
+    const simpleNumericPwdResult = registerSchema.safeParse({
+      ...baseValidPayload,
+      password: "12345",
+    });
+    assert(
+      simpleNumericPwdResult.success === true,
+      "Registration schema allows simple 5-character numeric password (12345)"
+    );
 
     const invalidCalendarDateResult = registerSchema.safeParse({
       ...baseValidPayload,
@@ -489,6 +503,100 @@ async function runTests() {
           forgotUnknownBody.debugUrl === undefined,
         "Forgot password uses generic response without debugUrl for unknown emails"
       );
+
+      // Verify short password rejected (< 5 chars) and simple 5-char numeric password works for signup & login
+      const shortSignupRes = await handleRegister(
+        new Request("http://localhost:3000/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Real-IP": "10.88.0.4" },
+          body: JSON.stringify({
+            fullName: "Bilal Lone",
+            email: `short.pwd.${Date.now()}@example.com`,
+            phone: "9419077880",
+            countryCode: "+91",
+            password: "1234",
+            dateOfBirth: "1997-04-12",
+            gender: "MALE",
+            profileCreatedBy: "SELF",
+            termsAccepted: true,
+          }),
+        })
+      );
+      assert(shortSignupRes.status === 400, "Registration rejects 4-character password (1234) with 400");
+
+      const simpleEmail = `simple.pwd.${Date.now()}@example.com`;
+      let simpleUserId: string | null = null;
+      try {
+        const simpleSignupRes = await handleRegister(
+          new Request("http://localhost:3000/api/auth/register", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Real-IP": "10.88.0.5" },
+            body: JSON.stringify({
+              fullName: "Manzoor Test",
+              email: simpleEmail,
+              phone: "9419077881",
+              countryCode: "+91",
+              password: "12345",
+              dateOfBirth: "1997-04-12",
+              gender: "MALE",
+              profileCreatedBy: "SELF",
+              termsAccepted: true,
+            }),
+          })
+        );
+        const simpleSignupBody = await simpleSignupRes.json();
+        simpleUserId = simpleSignupBody.user?.id || null;
+        assert(
+          simpleSignupRes.status === 201 && simpleSignupBody.pendingApproval === true,
+          "Registration accepts simple 5-character numeric password (12345) into approval queue"
+        );
+
+        const createdSimpleUser = await prisma.user.findUnique({
+          where: { id: simpleUserId! },
+          select: { passwordHash: true, status: true },
+        });
+        assert(
+          Boolean(createdSimpleUser?.passwordHash) &&
+            createdSimpleUser?.passwordHash !== "12345" &&
+            (await bcrypt.compare("12345", createdSimpleUser!.passwordHash)),
+          "Simple 5-character password (12345) is securely bcrypt-hashed and verifies cleanly"
+        );
+
+        const simplePendingLogin = await loginPost(
+          new Request("http://localhost:3000/api/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Real-IP": "10.88.0.6" },
+            body: JSON.stringify({ email: simpleEmail, password: "12345" }),
+          }),
+          {}
+        );
+        assert(
+          simplePendingLogin.status === 403,
+          "Login enforces PENDING_APPROVAL check for 5-character signup before issuing session"
+        );
+
+        await prisma.user.update({
+          where: { id: simpleUserId! },
+          data: { status: "ACTIVE" },
+        });
+
+        const simpleLoginWrong = await loginPost(
+          new Request("http://localhost:3000/api/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Real-IP": "10.88.0.7" },
+            body: JSON.stringify({ email: simpleEmail, password: "54321" }),
+          }),
+          {}
+        );
+        assert(simpleLoginWrong.status === 401, "Login rejects wrong password (54321) against 5-char account with 401");
+      } finally {
+        await prisma.verificationToken.deleteMany({ where: { identifier: simpleEmail } });
+        if (simpleUserId) {
+          await prisma.session.deleteMany({ where: { userId: simpleUserId } });
+          await prisma.notification.deleteMany({ where: { message: { contains: simpleEmail } } });
+          await prisma.user.deleteMany({ where: { id: simpleUserId } });
+        }
+      }
     } finally {
       await prisma.verificationToken.deleteMany({ where: { identifier: testEmail } });
       if (createdUserId) {
@@ -582,6 +690,202 @@ async function runTests() {
         passwordInputSource.includes("EyeOff") &&
         passwordInputSource.includes("useState(false)"),
       "PasswordInput uses independent local state (masked by default) and Lucide Eye/EyeOff icons"
+    );
+  }
+
+  // TEST SUITE 11: DISCOVER FILTERS, REGISTER CTAs, CONTACT LINKS & DASHBOARD GREETING
+  console.log("\n▶️  11. Discover Filters, CTAs, Contact Info & Dashboard Greeting Tests:");
+  {
+    const discoverMarkup = renderToStaticMarkup(
+      createElement(DiscoverView, {
+        currentUserId: null,
+        items: [],
+        params: {},
+      })
+    );
+    assert(
+      !discoverMarkup.includes('name="q"') &&
+        !discoverMarkup.includes('name="sort"') &&
+        !discoverMarkup.includes("Sort Order") &&
+        !discoverMarkup.includes("Keyword"),
+      "DiscoverView removes Keyword and Sort Order filters completely"
+    );
+    assert(
+      discoverMarkup.includes('id="discover-profession"') &&
+        discoverMarkup.includes('<option value="" selected="">Any Profession</option>') &&
+        DISCOVER_PROFESSIONS.every((prof) =>
+          discoverMarkup.includes(`>${prof.replace(/&/g, "&amp;")}</option>`)
+        ),
+      "DiscoverView renders Profession dropdown with Any Profession default and all 15 profession options"
+    );
+
+    const testRunTag = Date.now();
+    const docEmail = `discover.doc.${testRunTag}@example.com`;
+    const engEmail = `discover.eng.${testRunTag}@example.com`;
+    const dummyHash = await bcrypt.hash("Kashmir@2026!", 10);
+    let docUserId: string | null = null;
+    let engUserId: string | null = null;
+    try {
+      const [docUser, engUser] = await Promise.all([
+        prisma.user.create({
+          data: {
+            email: docEmail,
+            passwordHash: dummyHash,
+            fullName: "Dr. Test Fixture",
+            phone: "9419001122",
+            dateOfBirth: new Date("1995-03-10"),
+            gender: "FEMALE",
+            role: "USER",
+            status: "ACTIVE",
+            profile: {
+              create: {
+                maritalStatus: "NEVER_MARRIED",
+                height: 164,
+                district: "Srinagar",
+                profession: "Doctor / Physician",
+                employmentType: "GOVERNMENT",
+                highestEducation: "Medical (MBBS / MD)",
+                profileStatus: "PUBLISHED",
+              },
+            },
+          },
+          select: { id: true },
+        }),
+        prisma.user.create({
+          data: {
+            email: engEmail,
+            passwordHash: dummyHash,
+            fullName: "Er. Test Fixture",
+            phone: "9419001123",
+            dateOfBirth: new Date("1994-06-20"),
+            gender: "MALE",
+            role: "USER",
+            status: "ACTIVE",
+            profile: {
+              create: {
+                maritalStatus: "NEVER_MARRIED",
+                height: 176,
+                district: "Pulwama",
+                profession: "Senior Software Engineer",
+                employmentType: "PRIVATE_SECTOR",
+                highestEducation: "Engineering (B.Tech)",
+                profileStatus: "PUBLISHED",
+              },
+            },
+          },
+          select: { id: true },
+        }),
+      ]);
+      docUserId = docUser.id;
+      engUserId = engUser.id;
+
+      const anyProfessionData = await getDiscoverPageData({ profession: "" });
+      assert(
+        anyProfessionData.items.some((i) => i.profile.userId === docUserId) &&
+          anyProfessionData.items.some((i) => i.profile.userId === engUserId) &&
+          buildProfessionWhereFilter("Any Profession") === null,
+        `Any Profession returns matches regardless of profession (${anyProfessionData.items.length} profiles)`
+      );
+
+      let allProfessionQueriesOk = true;
+      for (const prof of DISCOVER_PROFESSIONS) {
+        const filtered = await getDiscoverPageData({ profession: prof });
+        if (!Array.isArray(filtered.items) || filtered.items.length > anyProfessionData.items.length) {
+          allProfessionQueriesOk = false;
+        }
+      }
+      assert(
+        allProfessionQueriesOk,
+        `All ${DISCOVER_PROFESSIONS.length} Discover Profession dropdown options execute cleanly against DB`
+      );
+
+      const doctorMatches = await getDiscoverPageData({ profession: "Doctor" });
+      const engineerMatches = await getDiscoverPageData({ profession: "Engineer" });
+      const govtMatches = await getDiscoverPageData({ profession: "Government Employee" });
+      const itMatches = await getDiscoverPageData({ profession: "IT Professional" });
+      assert(
+        doctorMatches.items.some((i) => i.profile.userId === docUserId) &&
+          !doctorMatches.items.some((i) => i.profile.userId === engUserId) &&
+          engineerMatches.items.some((i) => i.profile.userId === engUserId) &&
+          !engineerMatches.items.some((i) => i.profile.userId === docUserId) &&
+          govtMatches.items.some((i) => i.profile.userId === docUserId) &&
+          itMatches.items.some((i) => i.profile.userId === engUserId),
+        "Profession filters match database profiles accurately across Doctor, Engineer, Government Employee, and IT Professional"
+      );
+    } finally {
+      const cleanupIds = [docUserId, engUserId].filter(Boolean) as string[];
+      if (cleanupIds.length > 0) {
+        await prisma.user.deleteMany({ where: { id: { in: cleanupIds } } });
+      }
+    }
+
+    const footerMarkup = renderToStaticMarkup(createElement(Footer));
+    const contactMarkup = renderToStaticMarkup(createElement(ContactView));
+    for (const [label, html] of [
+      ["Footer", footerMarkup],
+      ["ContactView", contactMarkup],
+    ] as const) {
+      assert(
+        html.includes("Kashmir") &&
+          html.includes("Gudoora, Pulwama, Kashmir") &&
+          html.includes('href="tel:7006251055"') &&
+          html.includes('href="tel:6006319966"') &&
+          html.includes('href="mailto:manzoorthoker57@gmail.com"'),
+        `${label} displays Gudoora Pulwama Kashmir address, clickable phones, and clickable Gmail`
+      );
+    }
+
+    assert(footerMarkup.includes("Register for Free"), "Footer registration link uses 'Register for Free'");
+    const ctaFiles = [
+      "frontend/components/layout/Navbar.tsx",
+      "frontend/views/auth/LoginView.tsx",
+      "frontend/views/home/HomeView.tsx",
+      "frontend/views/how-it-works/HowItWorksView.tsx",
+      "frontend/views/pricing/PricingView.tsx",
+    ];
+    assert(
+      ctaFiles.every((f) => readFileSync(join(process.cwd(), f), "utf8").includes("Register for Free")),
+      "All public registration CTA surfaces use 'Register for Free'"
+    );
+
+    const baseDashboardUser = {
+      fullName: "manzoor",
+      profile: {
+        isVerified: true,
+        district: "Pulwama",
+        highestEducation: "Masters",
+        profession: "Business Owner",
+        completionPercentage: 85,
+      },
+      subscription: { plan: { name: "Free Chinar" } },
+    };
+    const dashboardManzoor = renderToStaticMarkup(
+      createElement(DashboardView, {
+        user: baseDashboardUser,
+        userAge: 28,
+        receivedInterestsCount: 2,
+        mutualMatchesCount: 1,
+        shortlistsCount: 3,
+        unreadMessagesCount: 1,
+        recentReceivedInterests: [],
+      })
+    );
+    const dashboardOther = renderToStaticMarkup(
+      createElement(DashboardView, {
+        user: { ...baseDashboardUser, fullName: "Amina Tariq" },
+        userAge: 26,
+        receivedInterestsCount: 0,
+        mutualMatchesCount: 0,
+        shortlistsCount: 0,
+        unreadMessagesCount: 0,
+        recentReceivedInterests: [],
+      })
+    );
+    assert(
+      dashboardManzoor.includes("Welcome back, manzoor") &&
+        dashboardOther.includes("Welcome back, Amina Tariq") &&
+        !dashboardManzoor.includes("Assalamu Alaikum"),
+      "DashboardView dynamically renders 'Welcome back, {userName}' without Assalamu Alaikum"
     );
   }
 

@@ -1,5 +1,10 @@
 import { MapPin, Phone, Mail, Clock, ShieldAlert } from "lucide-react";
-import { BRAND_NAME, BRAND_SUPPORT_EMAIL } from "@frontend/lib/brand";
+import {
+  BRAND_CONTACT_EMAIL,
+  BRAND_CONTACT_LOCATION,
+  BRAND_CONTACT_PHONES,
+  BRAND_NAME,
+} from "@frontend/lib/brand";
 import { ContactForm } from "./ContactForm";
 
 export function ContactView() {
@@ -11,7 +16,7 @@ export function ContactView() {
           Assistance & Inquiries
         </span>
         <h1 className="font-serif text-4xl sm:text-5xl font-bold text-emerald-950">
-          Contact Our Srinagar Desk
+          Reach Our Team
         </h1>
         <p className="text-stone-600 max-w-2xl mx-auto text-base">
           Have questions regarding guardian verification, matrimonial assistance, or safety concerns? Our team is at your service.
@@ -23,34 +28,49 @@ export function ContactView() {
         <div className="lg:col-span-5 space-y-8">
           <div className="bg-[#0F382A] text-white p-8 rounded-3xl border border-amber-500/30 space-y-6">
             <h3 className="font-serif text-2xl font-bold text-amber-200">
-              {BRAND_NAME} Center
+              {BRAND_NAME}
             </h3>
             <p className="text-xs sm:text-sm text-stone-300 leading-relaxed">
-              Dedicated to serving Kashmiri families across Jammu & Kashmir and around the world with total confidentiality.
+              Dedicated to serving Kashmiri families across Jammu &amp; Kashmir and around the world with total confidentiality.
             </p>
 
             <div className="space-y-4 pt-2 text-sm text-stone-200">
               <div className="flex items-start gap-3">
                 <MapPin className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-white">Srinagar Office</p>
-                  <p className="text-stone-300 text-xs">Rajbagh / Boulevard Road, Srinagar, Kashmir 190008</p>
+                  <p className="font-semibold text-white">{BRAND_NAME}</p>
+                  <p className="text-stone-300 text-xs">{BRAND_CONTACT_LOCATION}</p>
                 </div>
               </div>
 
               <div className="flex items-start gap-3">
                 <Phone className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-white">Helpline (10 AM - 6 PM IST)</p>
-                  <p className="text-stone-300 text-xs">+91 194 2450000 / +91 9419012345</p>
+                  <p className="font-semibold text-white">Phone (10 AM - 6 PM IST)</p>
+                  <div className="flex flex-col space-y-1 text-stone-300 text-xs mt-0.5">
+                    {BRAND_CONTACT_PHONES.map((phone) => (
+                      <a
+                        key={phone}
+                        href={`tel:${phone}`}
+                        className="hover:text-amber-300 underline-offset-4 hover:underline transition-colors"
+                      >
+                        {phone}
+                      </a>
+                    ))}
+                  </div>
                 </div>
               </div>
 
               <div className="flex items-start gap-3">
                 <Mail className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-white">Email Communications</p>
-                  <p className="text-stone-300 text-xs">{BRAND_SUPPORT_EMAIL}</p>
+                  <p className="font-semibold text-white">Email</p>
+                  <a
+                    href={`mailto:${BRAND_CONTACT_EMAIL}`}
+                    className="text-stone-300 text-xs hover:text-amber-300 underline-offset-4 hover:underline transition-colors break-all"
+                  >
+                    {BRAND_CONTACT_EMAIL}
+                  </a>
                 </div>
               </div>
 

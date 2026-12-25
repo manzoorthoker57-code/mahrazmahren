@@ -1,6 +1,12 @@
 import Link from "next/link";
 import { BrandLogo } from "../ui/BrandLogo";
-import { BRAND_MOTTO, BRAND_NAME, BRAND_SUPPORT_EMAIL } from "@frontend/lib/brand";
+import {
+  BRAND_CONTACT_EMAIL,
+  BRAND_CONTACT_LOCATION,
+  BRAND_CONTACT_PHONES,
+  BRAND_MOTTO,
+  BRAND_NAME,
+} from "@frontend/lib/brand";
 import { Shield, Heart, Lock, Phone, Mail, MapPin } from "lucide-react";
 
 export function Footer() {
@@ -53,7 +59,7 @@ export function Footer() {
               </li>
               <li>
                 <Link href="/register" className="hover:text-amber-300 transition-colors">
-                  Create Profile
+                  Register for Free
                 </Link>
               </li>
             </ul>
@@ -101,15 +107,33 @@ export function Footer() {
             <div className="space-y-2.5 text-sm text-stone-300">
               <div className="flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
-                <span>Rajbagh / Boulevard, Srinagar, Kashmir 190008</span>
+                <div>
+                  <p className="font-semibold text-white">{BRAND_NAME}</p>
+                  <p>{BRAND_CONTACT_LOCATION}</p>
+                </div>
               </div>
-              <div className="flex items-center gap-2.5">
-                <Phone className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                <span>+91 194 2450000</span>
+              <div className="flex items-start gap-2.5">
+                <Phone className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                <div className="flex flex-col space-y-1">
+                  {BRAND_CONTACT_PHONES.map((phone) => (
+                    <a
+                      key={phone}
+                      href={`tel:${phone}`}
+                      className="hover:text-amber-300 transition-colors"
+                    >
+                      {phone}
+                    </a>
+                  ))}
+                </div>
               </div>
               <div className="flex items-center gap-2.5">
                 <Mail className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                <span>{BRAND_SUPPORT_EMAIL}</span>
+                <a
+                  href={`mailto:${BRAND_CONTACT_EMAIL}`}
+                  className="hover:text-amber-300 transition-colors break-all"
+                >
+                  {BRAND_CONTACT_EMAIL}
+                </a>
               </div>
               <Link
                 href="/contact"

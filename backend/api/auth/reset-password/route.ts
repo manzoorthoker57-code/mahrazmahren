@@ -13,24 +13,12 @@ const resetSchema = z
     token: z.string().trim().min(1, "Token is required").max(256),
     password: z
       .string()
-      .min(8, "Password must be at least 8 characters")
+      .min(5, "Password must be at least 5 characters")
       .max(72, "Password must not exceed 72 characters")
       .refine((val) => Buffer.byteLength(val, "utf8") <= 72, {
         message: "Password must not exceed 72 UTF-8 bytes",
-      })
-      .refine((val) => /[A-Z]/.test(val), {
-        message: "Password must contain at least one uppercase letter",
-      })
-      .refine((val) => /[a-z]/.test(val), {
-        message: "Password must contain at least one lowercase letter",
-      })
-      .refine((val) => /\d/.test(val), {
-        message: "Password must contain at least one number",
-      })
-      .refine((val) => /[^A-Za-z0-9]/.test(val), {
-        message: "Password must contain at least one special character",
       }),
-    confirmPassword: z.string().min(8).max(72),
+    confirmPassword: z.string().min(5).max(72),
   })
   .strict()
   .refine((data) => data.password === data.confirmPassword, {

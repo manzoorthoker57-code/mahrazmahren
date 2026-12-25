@@ -84,7 +84,7 @@ export function HowItWorksView() {
           href="/register"
           className="inline-block py-3 px-8 rounded-xl font-bold text-white bg-[#0F382A] hover:bg-[#164E3A] shadow-md transition-all"
         >
-          Create Free Profile Now
+          Register for Free
         </Link>
       </div>
     </div>

@@ -9,8 +9,105 @@ export interface DiscoverFilters {
   district?: string;
   education?: string;
   profession?: string;
-  q?: string;
-  sort?: string;
+}
+
+interface ProfessionMatchRule {
+  keywords: readonly string[];
+  employmentTypes?: readonly string[];
+}
+
+const PROFESSION_MATCH_RULES: Record<string, ProfessionMatchRule> = {
+  "Government Employee": {
+    keywords: ["government", "civil services", "gazetted", "officer", "ias", "kas"],
+    employmentTypes: ["GOVERNMENT"],
+  },
+  "Private Sector Employee": {
+    keywords: ["private sector", "corporate", "manager"],
+    employmentTypes: ["PRIVATE_SECTOR"],
+  },
+  Doctor: {
+    keywords: ["doctor", "physician", "surgeon", "orthodontist", "pediatrician", "mbbs", "md", "dentist"],
+  },
+  Engineer: {
+    keywords: ["engineer", "architect"],
+  },
+  "Teacher / Professor": {
+    keywords: ["teacher", "professor", "lecturer", "educator", "faculty"],
+  },
+  "Business Owner": {
+    keywords: ["business", "owner", "entrepreneur", "export", "trader"],
+    employmentTypes: ["BUSINESS"],
+  },
+  Lawyer: {
+    keywords: ["lawyer", "advocate", "legal"],
+  },
+  Accountant: {
+    keywords: ["accountant", "chartered", "ca", "finance", "auditor"],
+  },
+  "IT Professional": {
+    keywords: ["it professional", "software", "tech", "developer", "data", "cloud"],
+  },
+  "Healthcare Professional": {
+    keywords: ["healthcare", "doctor", "physician", "nursing", "nurse", "pharmacy", "pharmacist", "pediatrician", "orthodontist", "medical"],
+  },
+  "Banking Professional": {
+    keywords: ["bank", "finance", "cfa"],
+  },
+  Entrepreneur: {
+    keywords: ["entrepreneur", "founder", "startup", "business owner", "export"],
+  },
+  "Self Employed": {
+    keywords: ["self employed", "self-employed", "freelance", "independent"],
+    employmentTypes: ["BUSINESS"],
+  },
+  Student: {
+    keywords: ["student", "scholar", "researcher", "phd"],
+  },
+};
+
+function ruleToOrConditions(rule: ProfessionMatchRule, includeEmploymentTypes = true): Record<string, unknown>[] {
+  const clauses: Record<string, unknown>[] = rule.keywords.map((kw) => ({
+    profession: { contains: kw, mode: "insensitive" },
+  }));
+  if (includeEmploymentTypes && rule.employmentTypes?.length) {
+    clauses.push({ employmentType: { in: [...rule.employmentTypes] } });
+  }
+  return clauses;
+}
+
+/**
+ * Maps a Discover Profession dropdown selection to case-insensitive Prisma conditions
+ * matching both explicit labels and existing profile profession/employment records.
+ */
+export function buildProfessionWhereFilter(rawProfession?: string): Record<string, unknown> | null {
+  const trimmed = rawProfession?.trim();
+  if (!trimmed || trimmed === "Any Profession") {
+    return null;
+  }
+
+  if (trimmed === "Other") {
+    const namedProfessionClauses = Object.values(PROFESSION_MATCH_RULES).flatMap((rule) =>
+      ruleToOrConditions(rule, false)
+    );
+    return {
+      OR: [
+        { profession: { contains: "other", mode: "insensitive" } },
+        { NOT: { OR: namedProfessionClauses } },
+      ],
+    };
+  }
+
+  const rule = PROFESSION_MATCH_RULES[trimmed];
+  if (!rule) {
+    return { profession: { contains: trimmed, mode: "insensitive" } };
+  }
+
+  return {
+    OR: [
+      { profession: { contains: trimmed, mode: "insensitive" } },
+      ...ruleToOrConditions(rule, true),
+    ],
+  };
 }
 
 export async function getDiscoverPageData(params: DiscoverFilters) {
@@ -76,22 +173,12 @@ export async function getDiscoverPageData(params: DiscoverFilters) {
   }
 
   if (params.education && params.education !== "") {
-    whereClause.highestEducation = { contains: params.education };
+    whereClause.highestEducation = { contains: params.education, mode: "insensitive" };
   }
 
-  if (params.profession && params.profession !== "") {
-    whereClause.profession = { contains: params.profession };
-  }
-
-  if (params.q) {
-    whereClause.OR = [
-      { headline: { contains: params.q } },
-      { bio: { contains: params.q } },
-      { city: { contains: params.q } },
-      { district: { contains: params.q } },
-      { profession: { contains: params.q } },
-      { institution: { contains: params.q } },
-    ];
+  const professionFilter = buildProfessionWhereFilter(params.profession);
+  if (professionFilter) {
+    whereClause.AND = [...(whereClause.AND || []), professionFilter];
   }
 
   const profiles = await prisma.matrimonialProfile.findMany({
@@ -135,12 +222,6 @@ export async function getDiscoverPageData(params: DiscoverFilters) {
       if (Number.isFinite(maxAgeNum) && item.age > maxAgeNum) return false;
       return true;
     });
-
-  if (params.sort === "compatibility" && currentUserProfile) {
-    enrichedItems.sort(
-      (a, b) => (b.compatibility?.totalScore || 0) - (a.compatibility?.totalScore || 0)
-    );
-  }
 
   return {
     currentUserId: session?.userId || null,

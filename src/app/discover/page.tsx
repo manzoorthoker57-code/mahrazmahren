@@ -12,8 +12,6 @@ interface DiscoverPageProps {
     district?: string;
     education?: string;
     profession?: string;
-    q?: string;
-    sort?: string;
   }>;
 }
 

@@ -54,7 +54,7 @@ export function HomeView({ featuredProfiles }: { featuredProfiles: any[] }) {
                   className="group w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-8 py-4 rounded-2xl text-base font-bold text-emerald-950 kashmiri-gold-gradient hover:brightness-105 shadow-xl shadow-black/25 transition-all duration-300 hover:-translate-y-0.5"
                 >
                   <Sparkles className="w-5 h-5 text-emerald-950 transition-transform group-hover:rotate-12" />
-                  Apply for Membership
+                  Register for Free
                   <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
                 </Link>
 
@@ -522,7 +522,7 @@ export function HomeView({ featuredProfiles }: { featuredProfiles: any[] }) {
               className="inline-flex items-center gap-2 px-8 py-4 rounded-2xl text-base font-bold text-emerald-950 kashmiri-gold-gradient hover:brightness-105 shadow-xl transition-all hover:-translate-y-0.5"
             >
               <Sparkles className="w-5 h-5" />
-              Create Your Verified Profile
+              Register for Free
             </Link>
           </div>
         </div>

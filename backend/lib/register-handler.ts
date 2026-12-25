@@ -73,22 +73,10 @@ export const registerSchema = z
       }),
     password: z
       .string()
-      .min(8, "Password must be at least 8 characters")
+      .min(5, "Password must be at least 5 characters")
       .max(72, "Password must not exceed 72 characters")
       .refine((val) => Buffer.byteLength(val, "utf8") <= 72, {
         message: "Password must not exceed 72 UTF-8 bytes",
-      })
-      .refine((val) => /[A-Z]/.test(val), {
-        message: "Password must contain at least one uppercase letter",
-      })
-      .refine((val) => /[a-z]/.test(val), {
-        message: "Password must contain at least one lowercase letter",
-      })
-      .refine((val) => /\d/.test(val), {
-        message: "Password must contain at least one number",
-      })
-      .refine((val) => /[^A-Za-z0-9]/.test(val), {
-        message: "Password must contain at least one special character",
       }),
     dateOfBirth: z
       .string()
@@ -113,17 +101,7 @@ export const registerSchema = z
       message: "You must accept the Terms of Service and Privacy Policy",
     }),
   })
-  .strict()
-  .superRefine((data, ctx) => {
-    const emailLocalPart = data.email.split("@")[0];
-    if (emailLocalPart && emailLocalPart.length >= 3 && data.password.toLowerCase().includes(emailLocalPart)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["password"],
-        message: "Password must not contain your email username",
-      });
-    }
-  });
+  .strict();
 
 /**
  * Loop-free, hardened user registration handler shared across registration routes.
