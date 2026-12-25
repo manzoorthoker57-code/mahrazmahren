@@ -1,11 +1,15 @@
-import { prisma } from "@backend/lib/prisma";
+import { prisma, SAFE_PHOTO_SELECT } from "@backend/lib/prisma";
 import { BRAND_NAME } from "@frontend/lib/brand";
 import { jsonError, jsonSuccess, withApiAuth } from "@backend/lib/api-auth";
 
 export const POST = withApiAuth(async (_req, _ctx, { session }) => {
   const profile = await prisma.matrimonialProfile.findUnique({
     where: { userId: session.userId },
-    include: { photos: true },
+    include: {
+      photos: {
+        select: SAFE_PHOTO_SELECT,
+      },
+    },
   });
 
   if (!profile) {

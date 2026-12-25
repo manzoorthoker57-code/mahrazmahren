@@ -58,7 +58,29 @@ import { PUT as adminPackageReviewPut } from "../backend/api/admin/package-payme
 import { getProfileDetailPageData } from "../backend/services/discovery-data";
 import { PackagePaymentCheckout } from "../frontend/components/payments/PackagePaymentCheckout";
 import { PricingView } from "../frontend/views/pricing/PricingView";
-import { profileUpdateSchema } from "../backend/lib/profile-validation";
+import { profileUpdateSchema, partnerPrefSchema } from "../backend/lib/profile-validation";
+import {
+  ANY_DISTRICT_OPTION,
+  ANY_EDUCATION_OPTION,
+  ANY_VILLAGE_OPTION,
+  JK_DISTRICT_LIST,
+  PREFERRED_EDUCATION_LEVELS,
+  VILLAGES_BY_DISTRICT,
+  getVillagesForDistrict,
+  isValidVillageForDistrict,
+  normalizeVillagePreference,
+} from "../frontend/lib/jk-locations";
+import {
+  parseImageDimensions,
+  validateProfilePhotoFile,
+  decodeStoredProfilePhoto,
+} from "../backend/lib/photo-security";
+import { GET as photoPhotoCollectionGet, POST as profilePhotoPost } from "../backend/api/profile/photo/route";
+import {
+  GET as profilePhotoByIdGet,
+  PATCH as profilePhotoByIdPatch,
+  DELETE as profilePhotoByIdDelete,
+} from "../backend/api/profile/photo/[id]/route";
 
 async function runTests() {
   console.log(`🧪 Starting ${BRAND_NAME} Platform Test Suite...\n`);
@@ -1426,7 +1448,7 @@ async function runTests() {
       parsedWithNulls.success === true &&
         parsedWithNulls.data.height === 162 &&
         parsedWithNulls.data.physicalStatus === "NORMAL" &&
-        parsedWithNulls.data.city === undefined,
+        (parsedWithNulls.data as Record<string, unknown>).city === undefined,
       "profileUpdateSchema accepts null values on nullable DB fields without returning 'expected string, received null'"
     );
 
@@ -1438,6 +1460,234 @@ async function runTests() {
       wizardSrc.includes("replaceNullStringsForInputs") &&
         wizardSrc.includes("buildProfilePayload"),
       "ProfileWizardView normalizes nullable DB fields on load and sends explicit sanitized payload"
+    );
+  }
+
+  // TEST SUITE 14: 5-STEP WIZARD, J&K DISTRICT-VILLAGE DROPDOWNS & PERSISTENT PHOTO UPLOAD
+  console.log("\n▶️  14. 5-Step Wizard, J&K Locations, Preferences & Photo Privacy Tests:");
+  {
+    assert(
+      JK_DISTRICT_LIST.length === 20 &&
+        JK_DISTRICT_LIST.includes("Pulwama") &&
+        JK_DISTRICT_LIST.includes("Srinagar") &&
+        JK_DISTRICT_LIST.includes("Anantnag"),
+      "All 20 Jammu & Kashmir districts are loaded in verified dataset"
+    );
+
+    assert(
+      VILLAGES_BY_DISTRICT["Pulwama"]?.includes("Gudoora") === true &&
+        isValidVillageForDistrict("Pulwama", "Gudoora") === true &&
+        isValidVillageForDistrict("Srinagar", "Gudoora") === false &&
+        normalizeVillagePreference("Anantnag", "Gudoora") === ANY_VILLAGE_OPTION,
+      "Village lookup enforces strict district membership and clears incompatible villages on district switch"
+    );
+
+    assert(
+      getVillagesForDistrict(ANY_DISTRICT_OPTION).length === 1 &&
+        getVillagesForDistrict(ANY_DISTRICT_OPTION)[0] === ANY_VILLAGE_OPTION &&
+        getVillagesForDistrict("Pulwama")[0] === ANY_VILLAGE_OPTION &&
+        getVillagesForDistrict("Pulwama").length > 300,
+      "Any District yields Any Village only, while a selected district loads Any Village plus verified villages"
+    );
+
+    assert(
+      PREFERRED_EDUCATION_LEVELS.length === 10 &&
+        PREFERRED_EDUCATION_LEVELS[0] === ANY_EDUCATION_OPTION &&
+        PREFERRED_EDUCATION_LEVELS.includes("Below 10th") &&
+        PREFERRED_EDUCATION_LEVELS.includes("Professional Degree"),
+      "Preferred Education Level dropdown provides Any Education plus all 9 standardized education tiers"
+    );
+
+    const validPref = partnerPrefSchema.safeParse({
+      minAge: 23,
+      maxAge: 31,
+      districts: "Pulwama",
+      preferredVillage: "Gudoora",
+      education: "Master's Degree",
+      profession: "Doctor",
+    });
+    assert(
+      validPref.success === true &&
+        validPref.data.districts === "Pulwama" &&
+        validPref.data.preferredVillage === "Gudoora" &&
+        validPref.data.education === "Master's Degree",
+      "partnerPrefSchema accepts valid J&K district, district-matched village, and education option"
+    );
+
+    const invalidVillageMismatch = partnerPrefSchema.safeParse({
+      minAge: 23,
+      maxAge: 31,
+      districts: "Srinagar",
+      preferredVillage: "Gudoora",
+      education: "Graduate",
+    });
+    assert(
+      invalidVillageMismatch.success === false,
+      "partnerPrefSchema rejects village belonging to another J&K district"
+    );
+
+    const anyDistrictWithVillage = partnerPrefSchema.safeParse({
+      minAge: 23,
+      maxAge: 31,
+      districts: "Any District",
+      preferredVillage: "Gudoora",
+    });
+    assert(
+      anyDistrictWithVillage.success === false,
+      "partnerPrefSchema rejects picking a specific village when Any District is selected"
+    );
+
+    // Build minimal valid 120x120 PNG buffer vs tiny 1x1 PNG buffer (CRC non-critical for header/size check; test magic + IHDR)
+    function makeSyntheticPng(width: number, height: number, padBytes = 256): Buffer {
+      const buf = Buffer.alloc(33 + padBytes, 0);
+      // PNG signature
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0);
+      // IHDR length = 13
+      buf.writeUInt32BE(13, 8);
+      buf.write("IHDR", 12, "ascii");
+      buf.writeUInt32BE(width, 16);
+      buf.writeUInt32BE(height, 20);
+      buf[24] = 8; // bit depth
+      buf[25] = 2; // color type RGB
+      return buf;
+    }
+
+    const tinyPngBuf = makeSyntheticPng(1, 1, 64);
+    const tinyCheck = await validateProfilePhotoFile(
+      new Blob([new Uint8Array(tinyPngBuf)], { type: "image/png" }) as Blob & { name?: string }
+    );
+    assert(
+      tinyCheck.ok === false,
+      "validateProfilePhotoFile rejects images smaller than 100x100 pixels"
+    );
+
+    const textFakeBuf = Buffer.from("not actually a jpeg image payload ".repeat(10));
+    const fakeCheck = await validateProfilePhotoFile(
+      new Blob([textFakeBuf], { type: "image/jpeg" }) as Blob & { name?: string }
+    );
+    assert(
+      fakeCheck.ok === false,
+      "validateProfilePhotoFile rejects non-image file disguised with JPEG MIME type"
+    );
+
+    const validPngBuf = makeSyntheticPng(160, 200, 512);
+    const validFile = Object.assign(
+      new Blob([new Uint8Array(validPngBuf)], { type: "image/png" }),
+      { name: "portrait.png" }
+    );
+    const dims = parseImageDimensions(validPngBuf, "image/png");
+    const validCheck = await validateProfilePhotoFile(validFile);
+    assert(
+      dims?.width === 160 &&
+        dims?.height === 200 &&
+        validCheck.ok === true &&
+        validCheck.width === 160 &&
+        validCheck.height === 200 &&
+        decodeStoredProfilePhoto(validCheck.imageData, validCheck.mimeType) !== null,
+      "Photo validator inspects real PNG dimensions, validates bytes, and decodes stored image cleanly"
+    );
+
+    // Check API authorization guards cleanly on unauthenticated calls
+    const unauthPhotoList = await photoPhotoCollectionGet(
+      new NextRequest("http://localhost:3005/api/profile/photo", { method: "GET" }),
+      undefined
+    );
+    assert(
+      unauthPhotoList.status === 401,
+      "Unauthenticated GET /api/profile/photo returns 401"
+    );
+
+    const unauthPhotoUpload = await profilePhotoPost(
+      new NextRequest("http://localhost:3005/api/profile/photo", { method: "POST" }),
+      undefined
+    );
+    assert(
+      unauthPhotoUpload.status === 401,
+      "Unauthenticated POST /api/profile/photo returns 401"
+    );
+
+    const unauthPhotoGet = await profilePhotoByIdGet(
+      new NextRequest("http://localhost:3005/api/profile/photo/test-id", { method: "GET" }),
+      { params: Promise.resolve({ id: "test-id" }) }
+    );
+    const unauthPhotoPatch = await profilePhotoByIdPatch(
+      new NextRequest("http://localhost:3005/api/profile/photo/test-id", { method: "PATCH" }),
+      { params: Promise.resolve({ id: "test-id" }) }
+    );
+    const unauthPhotoDelete = await profilePhotoByIdDelete(
+      new NextRequest("http://localhost:3005/api/profile/photo/test-id", { method: "DELETE" }),
+      { params: Promise.resolve({ id: "test-id" }) }
+    );
+    assert(
+      unauthPhotoGet.status === 401 &&
+        unauthPhotoPatch.status === 401 &&
+        unauthPhotoDelete.status === 401,
+      "Photo GET, PATCH, and DELETE routes strictly require authentication (401)"
+    );
+
+    const wizardSrc = readFileSync(
+      join(process.cwd(), "frontend/views/dashboard/ProfileWizardView.tsx"),
+      "utf8"
+    );
+    assert(
+      !wizardSrc.includes("Kashmiri Roots") &&
+        !wizardSrc.includes("Lifestyle & Faith") &&
+        !wizardSrc.includes("Family Values") &&
+        !wizardSrc.includes("Special Compatibility Notes") &&
+        !wizardSrc.includes("Profile Portrait URL"),
+      "ProfileWizardView removes Kashmiri Roots, Family Values, Lifestyle & Faith, Special Compatibility Notes, and Profile Portrait URL"
+    );
+    assert(
+      wizardSrc.includes("Upload Profile Photo") &&
+        wizardSrc.includes("Preferred District") &&
+        wizardSrc.includes("Preferred Village") &&
+        wizardSrc.includes("Preferred Education Level") &&
+        wizardSrc.includes("TOTAL_WIZARD_STEPS = 5"),
+      "ProfileWizardView renders 5-step wizard with gallery upload and searchable preferences"
+    );
+
+    const detailSrc = readFileSync(
+      join(process.cwd(), "frontend/views/profiles/ProfileDetailView.tsx"),
+      "utf8"
+    );
+    assert(
+      detailSrc.includes("ProfilePhotoGallery") &&
+        !detailSrc.includes("familyValues") &&
+        !detailSrc.includes("religiousPractice") &&
+        !detailSrc.includes("Kashmiri Identity") &&
+        detailSrc.includes("Preferred District") &&
+        detailSrc.includes("Preferred Village") &&
+        detailSrc.includes("Preferred Education"),
+      "ProfileDetailView uses multi-photo gallery, removes deprecated sections/fields, and displays updated preferences"
+    );
+
+    const villageCompat = calculateCompatibility(
+      {
+        district: "Pulwama",
+        maritalStatus: "NEVER_MARRIED",
+        partnerPreference: {
+          minAge: 22,
+          maxAge: 35,
+          districts: "Pulwama",
+          preferredVillage: "Gudoora",
+          education: "Graduate",
+          profession: "Any",
+        },
+      },
+      {
+        district: "Pulwama",
+        city: "Gudoora",
+        highestEducation: "Master's Degree",
+        profession: "Doctor",
+        maritalStatus: "NEVER_MARRIED",
+        user: { dateOfBirth: "1998-05-01" },
+      }
+    );
+    assert(
+      villageCompat.totalScore >= 80 &&
+        villageCompat.factors.locationMatch.passed === true &&
+        villageCompat.factors.educationMatch.passed === true,
+      "Compatibility engine incorporates preferred district, village, and education level"
     );
   }
 

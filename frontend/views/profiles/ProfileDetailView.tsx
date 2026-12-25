@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { BRAND_NAME } from "@frontend/lib/brand";
 import {
-  ShieldCheck,
-  Heart,
   MapPin,
   GraduationCap,
   Briefcase,
@@ -10,11 +8,19 @@ import {
   Lock,
   Sparkles,
   ArrowLeft,
-  Compass,
+  Sliders,
   Phone,
   Mail,
 } from "lucide-react";
 import { ProfileActions } from "@frontend/components/discovery/ProfileActions";
+import { ProfilePhotoGallery } from "@frontend/components/profiles/ProfilePhotoGallery";
+import {
+  ANY_DISTRICT_OPTION,
+  ANY_VILLAGE_OPTION,
+  normalizeDistrictPreference,
+  normalizeEducationPreference,
+  normalizeVillagePreference,
+} from "@frontend/lib/jk-locations";
 
 export function ProfileDetailView({
   profile,
@@ -25,6 +31,7 @@ export function ProfileDetailView({
   isOwnProfile = false,
   hasApprovedUnlock = false,
   isAdmin = false,
+  photoPrivacyRestricted = false,
   hasShortlisted = false,
   interestSummary = null,
 }: {
@@ -36,6 +43,7 @@ export function ProfileDetailView({
   isOwnProfile?: boolean;
   hasApprovedUnlock?: boolean;
   isAdmin?: boolean;
+  photoPrivacyRestricted?: boolean;
   hasShortlisted?: boolean;
   interestSummary?: {
     id: string;
@@ -43,10 +51,10 @@ export function ProfileDetailView({
     direction: "SENT" | "RECEIVED";
   } | null;
 }) {
-  const primaryPhoto =
-    profile.photos.find((p: any) => p.isPrimary)?.url ||
-    profile.photos[0]?.url ||
-    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400";
+  const pref = profile.partnerPreference;
+  const prefDistrict = normalizeDistrictPreference(pref?.districts);
+  const prefVillage = normalizeVillagePreference(prefDistrict, pref?.preferredVillage);
+  const prefEducation = normalizeEducationPreference(pref?.education);
 
   return (
     <div className="py-10 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 kv-animate-fade-up">
@@ -64,20 +72,14 @@ export function ProfileDetailView({
       {/* Main Profile Header Card */}
       <div className="bg-white rounded-3xl kashmiri-border shadow-xl overflow-hidden">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 p-6 sm:p-10 items-center">
-          {/* Portrait Column */}
+          {/* Portrait & Multi-Photo Gallery Column */}
           <div className="md:col-span-5 flex flex-col items-center">
-            <div className="w-56 h-56 sm:w-64 sm:h-64 rounded-3xl overflow-hidden border-4 border-amber-300 shadow-xl bg-stone-100 relative">
-              <img
-                src={primaryPhoto}
-                alt={profile.user.fullName}
-                className="w-full h-full object-cover"
-              />
-              {profile.isVerified && (
-                <div className="absolute top-3 right-3 bg-emerald-900/90 text-amber-300 text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1 border border-amber-400/40">
-                  <ShieldCheck className="w-3.5 h-3.5" /> Verified
-                </div>
-              )}
-            </div>
+            <ProfilePhotoGallery
+              photos={profile.photos || []}
+              fullName={profile.user.fullName}
+              isVerified={profile.isVerified}
+              photoPrivacyRestricted={photoPrivacyRestricted}
+            />
           </div>
 
           {/* Details Column */}
@@ -101,7 +103,7 @@ export function ProfileDetailView({
             <div className="flex flex-wrap items-center gap-4 text-xs text-stone-600 pt-1">
               <div className="flex items-center gap-1.5 font-medium">
                 <MapPin className="w-4 h-4 text-emerald-800" />
-                <span>{profile.city || profile.district}, Kashmir</span>
+                <span>{profile.district}, Kashmir</span>
               </div>
               <div className="flex items-center gap-1.5 font-medium">
                 <GraduationCap className="w-4 h-4 text-emerald-800" />
@@ -137,42 +139,18 @@ export function ProfileDetailView({
         </div>
       </div>
 
+      {/* About Bio Card (if detailed bio differs cleanly) */}
+      {profile.bio && (
+        <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 shadow-xs space-y-2">
+          <h3 className="font-serif text-lg font-bold text-emerald-950">
+            About {profile.user.fullName}
+          </h3>
+          <p className="text-sm text-stone-700 leading-relaxed">{profile.bio}</p>
+        </div>
+      )}
+
       {/* Profile Deep Sections */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        {/* Kashmiri Roots & Location */}
-        <div className="bg-white p-8 rounded-3xl border border-stone-200 shadow-xs space-y-4">
-          <h3 className="font-serif text-lg font-bold text-emerald-950 border-b border-stone-100 pb-3 flex items-center gap-2">
-            <Compass className="w-4 h-4 text-amber-600" />
-            Kashmiri Identity &amp; Regional Heritage
-          </h3>
-          <div className="space-y-3 text-xs sm:text-sm">
-            <div className="flex justify-between py-1 border-b border-stone-50">
-              <span className="text-stone-500">Kashmiri District:</span>
-              <span className="font-semibold text-emerald-950">{profile.district}</span>
-            </div>
-            <div className="flex justify-between py-1 border-b border-stone-50">
-              <span className="text-stone-500">City / Tehsil:</span>
-              <span className="font-semibold text-emerald-950">{profile.city || "Kashmir Valley"}</span>
-            </div>
-            <div className="flex justify-between py-1 border-b border-stone-50">
-              <span className="text-stone-500">Ancestral Roots:</span>
-              <span className="font-semibold text-emerald-950">{profile.nativePlace || "Kashmir"}</span>
-            </div>
-            <div className="flex justify-between py-1 border-b border-stone-50">
-              <span className="text-stone-500">Community:</span>
-              <span className="font-semibold text-emerald-950">{profile.community}</span>
-            </div>
-            <div className="flex justify-between py-1 border-b border-stone-50">
-              <span className="text-stone-500">Mother Tongue:</span>
-              <span className="font-semibold text-emerald-950">{profile.motherTongue}</span>
-            </div>
-            <div className="flex justify-between py-1">
-              <span className="text-stone-500">Languages Spoken:</span>
-              <span className="font-semibold text-emerald-950">{profile.languagesKnown}</span>
-            </div>
-          </div>
-        </div>
-
         {/* Education & Career */}
         <div className="bg-white p-8 rounded-3xl border border-stone-200 shadow-xs space-y-4">
           <h3 className="font-serif text-lg font-bold text-emerald-950 border-b border-stone-100 pb-3 flex items-center gap-2">
@@ -186,7 +164,9 @@ export function ProfileDetailView({
             </div>
             <div className="flex justify-between py-1 border-b border-stone-50">
               <span className="text-stone-500">Institution:</span>
-              <span className="font-semibold text-emerald-950">{profile.institution || "Prestigious Institution"}</span>
+              <span className="font-semibold text-emerald-950">
+                {profile.institution || "Prestigious Institution"}
+              </span>
             </div>
             <div className="flex justify-between py-1 border-b border-stone-50">
               <span className="text-stone-500">Profession:</span>
@@ -194,18 +174,22 @@ export function ProfileDetailView({
             </div>
             <div className="flex justify-between py-1 border-b border-stone-50">
               <span className="text-stone-500">Employment Sector:</span>
-              <span className="font-semibold text-emerald-950">{profile.employmentType.replace("_", " ")}</span>
+              <span className="font-semibold text-emerald-950">
+                {profile.employmentType.replace("_", " ")}
+              </span>
             </div>
             <div className="flex justify-between py-1">
               <span className="text-stone-500">Annual Income:</span>
               <span className="font-semibold text-emerald-950">
-                {profile.incomePrivate ? "Confidential (Protected by settings)" : profile.annualIncome}
+                {profile.incomePrivate
+                  ? "Confidential (Protected by settings)"
+                  : profile.annualIncome}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Family Details */}
+        {/* Family Background */}
         <div className="bg-white p-8 rounded-3xl border border-stone-200 shadow-xs space-y-4">
           <h3 className="font-serif text-lg font-bold text-emerald-950 border-b border-stone-100 pb-3 flex items-center gap-2">
             <Users className="w-4 h-4 text-amber-600" />
@@ -213,54 +197,74 @@ export function ProfileDetailView({
           </h3>
           <div className="space-y-3 text-xs sm:text-sm">
             <div className="flex justify-between py-1 border-b border-stone-50">
-              <span className="text-stone-500">Family Type:</span>
-              <span className="font-semibold text-emerald-950">{profile.familyType} Family</span>
+              <span className="text-stone-500">Family Structure:</span>
+              <span className="font-semibold text-emerald-950">
+                {profile.familyType} Family
+              </span>
             </div>
             <div className="flex justify-between py-1 border-b border-stone-50">
-              <span className="text-stone-500">Family Values:</span>
-              <span className="font-semibold text-emerald-950">{profile.familyValues}</span>
+              <span className="text-stone-500">Father&apos;s Occupation:</span>
+              <span className="font-semibold text-emerald-950">
+                {profile.fathersOccupation || "Respected Professional"}
+              </span>
             </div>
             <div className="flex justify-between py-1 border-b border-stone-50">
-              <span className="text-stone-500">Father&apos;s Profession:</span>
-              <span className="font-semibold text-emerald-950">{profile.fathersOccupation || "Respected Professional"}</span>
-            </div>
-            <div className="flex justify-between py-1 border-b border-stone-50">
-              <span className="text-stone-500">Mother&apos;s Profession:</span>
-              <span className="font-semibold text-emerald-950">{profile.mothersOccupation || "Homemaker / Educator"}</span>
+              <span className="text-stone-500">Mother&apos;s Occupation:</span>
+              <span className="font-semibold text-emerald-950">
+                {profile.mothersOccupation || "Homemaker / Educator"}
+              </span>
             </div>
             <div className="flex justify-between py-1">
               <span className="text-stone-500">Siblings:</span>
-              <span className="font-semibold text-emerald-950">{profile.siblingsDetails || "Family details available"}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Lifestyle & Faith */}
-        <div className="bg-white p-8 rounded-3xl border border-stone-200 shadow-xs space-y-4">
-          <h3 className="font-serif text-lg font-bold text-emerald-950 border-b border-stone-100 pb-3 flex items-center gap-2">
-            <Heart className="w-4 h-4 text-amber-600" />
-            Lifestyle &amp; Marital Intentions
-          </h3>
-          <div className="space-y-3 text-xs sm:text-sm">
-            <div className="flex justify-between py-1 border-b border-stone-50">
-              <span className="text-stone-500">Dietary Habits:</span>
-              <span className="font-semibold text-emerald-950">{profile.diet}</span>
-            </div>
-            <div className="flex justify-between py-1 border-b border-stone-50">
-              <span className="text-stone-500">Smoking / Drinking:</span>
-              <span className="font-semibold text-emerald-950">{profile.smoking} / {profile.drinking}</span>
-            </div>
-            <div className="flex justify-between py-1 border-b border-stone-50">
-              <span className="text-stone-500">Religious Practice:</span>
-              <span className="font-semibold text-emerald-950">{profile.religiousPractice}</span>
-            </div>
-            <div className="flex justify-between py-1">
-              <span className="text-stone-500">Hobbies:</span>
-              <span className="font-semibold text-emerald-950">{profile.hobbies || "Cultural literature, travel"}</span>
+              <span className="font-semibold text-emerald-950">
+                {profile.siblingsDetails || "Family details available"}
+              </span>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Partner Preferences Summary */}
+      {pref && (
+        <div className="bg-white p-8 rounded-3xl border border-stone-200 shadow-xs space-y-4">
+          <h3 className="font-serif text-lg font-bold text-emerald-950 border-b border-stone-100 pb-3 flex items-center gap-2">
+            <Sliders className="w-4 h-4 text-amber-600" />
+            Partner Preferences
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs sm:text-sm">
+            <div className="p-3.5 rounded-2xl bg-[#FAF7F0] border border-stone-100">
+              <p className="text-stone-500 text-xs">Preferred Age Range</p>
+              <p className="font-semibold text-emerald-950 mt-0.5">
+                {pref.minAge} – {pref.maxAge} Years
+              </p>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-[#FAF7F0] border border-stone-100">
+              <p className="text-stone-500 text-xs">Preferred District</p>
+              <p className="font-semibold text-emerald-950 mt-0.5">
+                {prefDistrict}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-[#FAF7F0] border border-stone-100">
+              <p className="text-stone-500 text-xs">Preferred Village</p>
+              <p className="font-semibold text-emerald-950 mt-0.5">
+                {prefDistrict === ANY_DISTRICT_OPTION ? ANY_VILLAGE_OPTION : prefVillage}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-[#FAF7F0] border border-stone-100">
+              <p className="text-stone-500 text-xs">Preferred Education</p>
+              <p className="font-semibold text-emerald-950 mt-0.5">
+                {prefEducation}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-[#FAF7F0] border border-stone-100">
+              <p className="text-stone-500 text-xs">Preferred Profession</p>
+              <p className="font-semibold text-emerald-950 mt-0.5">
+                {pref.profession || "Any"}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Contact Privacy Shield Section */}
       <div className="kashmiri-gradient kv-khatamband-bg text-white p-8 rounded-3xl border border-amber-500/35 space-y-4 shadow-xl">

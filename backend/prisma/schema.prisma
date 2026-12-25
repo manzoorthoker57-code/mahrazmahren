@@ -215,6 +215,12 @@ model ProfilePhoto {
   profileId  String
   profile    MatrimonialProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
   url        String
+  imageData  String?
+  mimeType   String?
+  fileName   String?
+  sizeBytes  Int?
+  width      Int?
+  height     Int?
   isPrimary  Boolean            @default(false)
   isApproved Boolean            @default(true)
   caption    String?
@@ -233,6 +239,7 @@ model PartnerPreference {
   maxHeight            Int                @default(190)
   maritalStatus        String?            @default("NEVER_MARRIED")
   districts            String?            @default("Any")
+  preferredVillage     String?            @default("Any Village")
   education            String?            @default("Any")
   profession           String?            @default("Any")
   languages            String?            @default("Kashmiri, Urdu")

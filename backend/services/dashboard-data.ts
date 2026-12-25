@@ -1,10 +1,15 @@
-import { prisma, SAFE_MEMBER_SELECT } from "@backend/lib/prisma";
+import { prisma, SAFE_MEMBER_SELECT, SAFE_PHOTO_SELECT } from "@backend/lib/prisma";
 import { calculateAge, getSession } from "@backend/lib/auth";
 
 const INTEREST_USER_SELECT = {
   ...SAFE_MEMBER_SELECT,
   profile: {
-    include: { photos: { where: { isPrimary: true } } },
+    include: {
+      photos: {
+        where: { isPrimary: true },
+        select: SAFE_PHOTO_SELECT,
+      },
+    },
   },
 } as const;
 
@@ -14,7 +19,12 @@ const MATCH_USER_SELECT = {
   phone: true,
   countryCode: true,
   profile: {
-    include: { photos: { where: { isPrimary: true } } },
+    include: {
+      photos: {
+        where: { isPrimary: true },
+        select: SAFE_PHOTO_SELECT,
+      },
+    },
   },
 } as const;
 
@@ -40,7 +50,10 @@ export async function getDashboardPageData() {
       profileCreditsPurchased: true,
       profile: {
         include: {
-          photos: true,
+          photos: {
+            select: SAFE_PHOTO_SELECT,
+            orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+          },
           partnerPreference: true,
         },
       },
@@ -246,7 +259,10 @@ export async function getMessagesPageData() {
                   id: true,
                   district: true,
                   profession: true,
-                  photos: { where: { isPrimary: true } },
+                  photos: {
+                    where: { isPrimary: true },
+                    select: SAFE_PHOTO_SELECT,
+                  },
                 },
               },
             },

@@ -1,6 +1,12 @@
-import { prisma } from "@backend/lib/prisma";
+import { prisma, SAFE_PHOTO_SELECT } from "@backend/lib/prisma";
 import { jsonSuccess, parseSafeJsonObject, withApiAuth } from "@backend/lib/api-auth";
 import { profileUpdateSchema } from "@backend/lib/profile-validation";
+import {
+  ANY_DISTRICT_OPTION,
+  ANY_EDUCATION_OPTION,
+  ANY_VILLAGE_OPTION,
+  isValidVillageForDistrict,
+} from "@frontend/lib/jk-locations";
 
 export const GET = withApiAuth(async (_req, _ctx, { session }) => {
   const profile = await prisma.matrimonialProfile.findUnique({
@@ -18,7 +24,10 @@ export const GET = withApiAuth(async (_req, _ctx, { session }) => {
           currentCountry: true,
         },
       },
-      photos: true,
+      photos: {
+        select: SAFE_PHOTO_SELECT,
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+      },
       partnerPreference: true,
     },
   });
@@ -37,17 +46,22 @@ export const PUT = withApiAuth(async (req, _ctx, { session }) => {
   const existingProfile = await prisma.matrimonialProfile.findUnique({
     where: { userId: session.userId },
     select: {
+      id: true,
       headline: true,
       maritalStatus: true,
       height: true,
-      district: true,
-      community: true,
       highestEducation: true,
       profession: true,
       familyType: true,
-      familyValues: true,
-      diet: true,
+      fathersOccupation: true,
+      mothersOccupation: true,
       bio: true,
+      partnerPreference: {
+        select: {
+          districts: true,
+          preferredVillage: true,
+        },
+      },
     },
   });
 
@@ -55,13 +69,11 @@ export const PUT = withApiAuth(async (req, _ctx, { session }) => {
     headline: body.headline ?? existingProfile?.headline,
     maritalStatus: body.maritalStatus ?? existingProfile?.maritalStatus,
     height: body.height ?? existingProfile?.height,
-    district: body.district ?? existingProfile?.district,
-    community: body.community ?? existingProfile?.community,
     highestEducation: body.highestEducation ?? existingProfile?.highestEducation,
     profession: body.profession ?? existingProfile?.profession,
     familyType: body.familyType ?? existingProfile?.familyType,
-    familyValues: body.familyValues ?? existingProfile?.familyValues,
-    diet: body.diet ?? existingProfile?.diet,
+    fathersOccupation: body.fathersOccupation ?? existingProfile?.fathersOccupation,
+    mothersOccupation: body.mothersOccupation ?? existingProfile?.mothersOccupation,
     bio: body.bio ?? existingProfile?.bio,
   };
 
@@ -83,15 +95,15 @@ export const PUT = withApiAuth(async (req, _ctx, { session }) => {
       maritalStatus: body.maritalStatus || "NEVER_MARRIED",
       height: body.height || 165,
       physicalStatus: body.physicalStatus || "NORMAL",
-      state: body.state || "Jammu & Kashmir",
-      district: body.district || "Srinagar",
-      city: body.city || "",
-      nativePlace: body.nativePlace || "",
-      community: body.community || "Sunni",
-      motherTongue: body.motherTongue || "Kashmiri",
-      languagesKnown: body.languagesKnown || "Kashmiri, Urdu",
-      willingnessToRelocate: body.willingnessToRelocate || "WITHIN_KASHMIR",
-      highestEducation: body.highestEducation || "Bachelors",
+      state: "Jammu & Kashmir",
+      district: "Srinagar",
+      city: "",
+      nativePlace: "",
+      community: "Sunni",
+      motherTongue: "Kashmiri",
+      languagesKnown: "Kashmiri, Urdu",
+      willingnessToRelocate: "WITHIN_KASHMIR",
+      highestEducation: body.highestEducation || "Graduate",
       educationDetails: body.educationDetails || "",
       institution: body.institution || "",
       profession: body.profession || "Professional",
@@ -101,18 +113,18 @@ export const PUT = withApiAuth(async (req, _ctx, { session }) => {
       incomePrivate: body.incomePrivate ?? true,
       workLocation: body.workLocation || "",
       familyType: body.familyType || "NUCLEAR",
-      familyValues: body.familyValues || "MODERATE",
+      familyValues: "MODERATE",
       fathersOccupation: body.fathersOccupation || "",
       mothersOccupation: body.mothersOccupation || "",
       siblingsDetails: body.siblingsDetails || "",
       familyLocation: body.familyLocation || "",
       familyContactPreference: body.familyContactPreference || "PARENTS",
-      diet: body.diet || "HALAL",
-      smoking: body.smoking || "NO",
-      drinking: body.drinking || "NO",
-      hobbies: body.hobbies || "",
-      religiousPractice: body.religiousPractice || "PRACTICING",
-      marriageIntentions: body.marriageIntentions || "",
+      diet: "HALAL",
+      smoking: "NO",
+      drinking: "NO",
+      hobbies: "",
+      religiousPractice: "PRACTICING",
+      marriageIntentions: "",
       photoVisibility: body.photoVisibility || "ALL_MEMBERS",
       contactVisibility: body.contactVisibility || "ACCEPTED_ONLY",
       completionPercentage,
@@ -124,14 +136,6 @@ export const PUT = withApiAuth(async (req, _ctx, { session }) => {
       maritalStatus: body.maritalStatus,
       height: body.height,
       physicalStatus: body.physicalStatus,
-      state: body.state,
-      district: body.district,
-      city: body.city,
-      nativePlace: body.nativePlace,
-      community: body.community,
-      motherTongue: body.motherTongue,
-      languagesKnown: body.languagesKnown,
-      willingnessToRelocate: body.willingnessToRelocate,
       highestEducation: body.highestEducation,
       educationDetails: body.educationDetails,
       institution: body.institution,
@@ -142,18 +146,11 @@ export const PUT = withApiAuth(async (req, _ctx, { session }) => {
       incomePrivate: body.incomePrivate,
       workLocation: body.workLocation,
       familyType: body.familyType,
-      familyValues: body.familyValues,
       fathersOccupation: body.fathersOccupation,
       mothersOccupation: body.mothersOccupation,
       siblingsDetails: body.siblingsDetails,
       familyLocation: body.familyLocation,
       familyContactPreference: body.familyContactPreference,
-      diet: body.diet,
-      smoking: body.smoking,
-      drinking: body.drinking,
-      hobbies: body.hobbies,
-      religiousPractice: body.religiousPractice,
-      marriageIntentions: body.marriageIntentions,
       photoVisibility: body.photoVisibility,
       contactVisibility: body.contactVisibility,
       completionPercentage,
@@ -162,6 +159,18 @@ export const PUT = withApiAuth(async (req, _ctx, { session }) => {
 
   if (body.partnerPreference) {
     const pref = body.partnerPreference;
+    const effectiveDistrict =
+      pref.districts ?? existingProfile?.partnerPreference?.districts ?? ANY_DISTRICT_OPTION;
+    const resolvedVillage =
+      pref.preferredVillage !== undefined
+        ? pref.preferredVillage
+        : isValidVillageForDistrict(
+              effectiveDistrict,
+              existingProfile?.partnerPreference?.preferredVillage
+            )
+          ? existingProfile?.partnerPreference?.preferredVillage || ANY_VILLAGE_OPTION
+          : ANY_VILLAGE_OPTION;
+
     await prisma.partnerPreference.upsert({
       where: { profileId: updatedProfile.id },
       create: {
@@ -171,12 +180,12 @@ export const PUT = withApiAuth(async (req, _ctx, { session }) => {
         minHeight: pref.minHeight || 150,
         maxHeight: pref.maxHeight || 190,
         maritalStatus: pref.maritalStatus || "NEVER_MARRIED",
-        districts: pref.districts || "Any",
-        education: pref.education || "Any",
+        districts: pref.districts || ANY_DISTRICT_OPTION,
+        preferredVillage: resolvedVillage || ANY_VILLAGE_OPTION,
+        education: pref.education || ANY_EDUCATION_OPTION,
         profession: pref.profession || "Any",
         languages: pref.languages || "Kashmiri, Urdu",
         relocationPreference: pref.relocationPreference || "Any",
-        notes: pref.notes || "",
       },
       update: {
         minAge: pref.minAge,
@@ -185,11 +194,11 @@ export const PUT = withApiAuth(async (req, _ctx, { session }) => {
         maxHeight: pref.maxHeight,
         maritalStatus: pref.maritalStatus,
         districts: pref.districts,
+        preferredVillage: resolvedVillage,
         education: pref.education,
         profession: pref.profession,
         languages: pref.languages,
         relocationPreference: pref.relocationPreference,
-        notes: pref.notes,
       },
     });
   }

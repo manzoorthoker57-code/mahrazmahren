@@ -20,3 +20,18 @@ export const SAFE_MEMBER_SELECT = {
   gender: true,
   currentCountry: true,
 } as const;
+
+/** Safe ProfilePhoto projection excluding large imageData blobs from metadata queries. */
+export const SAFE_PHOTO_SELECT = {
+  id: true,
+  url: true,
+  isPrimary: true,
+  isApproved: true,
+  caption: true,
+  mimeType: true,
+  fileName: true,
+  sizeBytes: true,
+  width: true,
+  height: true,
+  createdAt: true,
+} as const;

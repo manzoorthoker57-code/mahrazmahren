@@ -42,6 +42,7 @@ export default async function ProfileDetailPage({
       isOwnProfile={data.isOwnProfile}
       hasApprovedUnlock={data.hasApprovedUnlock}
       isAdmin={data.isAdmin}
+      photoPrivacyRestricted={data.photoPrivacyRestricted}
       hasShortlisted={data.hasShortlisted}
       interestSummary={data.interestSummary}
     />

@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import jwt from "jsonwebtoken";
-import { prisma } from "./prisma";
+import { prisma, SAFE_PHOTO_SELECT } from "./prisma";
 
 const DEV_FALLBACK_JWT_SECRET = "mahraz-mahren-super-secret-jwt-key-2026-kashmiriyat";
 const SESSION_COOKIE_NAME = "mm_session";
@@ -124,7 +124,10 @@ export async function getCurrentUser() {
     include: {
       profile: {
         include: {
-          photos: true,
+          photos: {
+            select: SAFE_PHOTO_SELECT,
+            orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+          },
           partnerPreference: true,
         },
       },

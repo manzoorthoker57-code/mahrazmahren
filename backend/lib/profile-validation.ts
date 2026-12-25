@@ -1,4 +1,15 @@
 import { z } from "zod";
+import {
+  ANY_DISTRICT_OPTION,
+  ANY_EDUCATION_OPTION,
+  ANY_VILLAGE_OPTION,
+  findCanonicalDistrict,
+  isValidVillageForDistrict,
+  normalizeDistrictPreference,
+  normalizeEducationPreference,
+  normalizeVillagePreference,
+  PREFERRED_EDUCATION_LEVELS,
+} from "@frontend/lib/jk-locations";
 
 const optionalTrimmedString = (max: number) =>
   z.preprocess(
@@ -25,19 +36,113 @@ const optionalBoolean = () =>
     z.boolean().optional()
   );
 
-export const partnerPrefSchema = z.object({
-  minAge: optionalBoundedInt(18, 100),
-  maxAge: optionalBoundedInt(18, 100),
-  minHeight: optionalBoundedInt(100, 250),
-  maxHeight: optionalBoundedInt(100, 250),
-  maritalStatus: optionalTrimmedString(60),
-  districts: optionalTrimmedString(500),
-  education: optionalTrimmedString(200),
-  profession: optionalTrimmedString(200),
-  languages: optionalTrimmedString(200),
-  relocationPreference: optionalTrimmedString(120),
-  notes: optionalTrimmedString(1000),
-});
+const PREFERRED_DISTRICT_INPUT = optionalTrimmedString(200);
+const PREFERRED_VILLAGE_INPUT = optionalTrimmedString(150);
+const PREFERRED_EDUCATION_INPUT = optionalTrimmedString(200);
+
+function isAcceptableDistrictPref(raw: string): boolean {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || trimmed === "any" || trimmed === "any district") return true;
+  return findCanonicalDistrict(raw) !== null;
+}
+
+function isAcceptableEducationPref(raw: string): boolean {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || trimmed === "any" || trimmed === "any education") return true;
+  return PREFERRED_EDUCATION_LEVELS.some((level) => level.toLowerCase() === trimmed) ||
+    normalizeEducationPreference(raw) !== ANY_EDUCATION_OPTION;
+}
+
+export const partnerPrefSchema = z
+  .object({
+    minAge: optionalBoundedInt(18, 100),
+    maxAge: optionalBoundedInt(18, 100),
+    minHeight: optionalBoundedInt(100, 250),
+    maxHeight: optionalBoundedInt(100, 250),
+    maritalStatus: optionalTrimmedString(60),
+    districts: PREFERRED_DISTRICT_INPUT,
+    preferredVillage: PREFERRED_VILLAGE_INPUT,
+    education: PREFERRED_EDUCATION_INPUT,
+    profession: optionalTrimmedString(200),
+    languages: optionalTrimmedString(200),
+    relocationPreference: optionalTrimmedString(120),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.minAge !== undefined &&
+      data.maxAge !== undefined &&
+      data.minAge > data.maxAge
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["maxAge"],
+        message: "Maximum preferred age must be greater than or equal to minimum age.",
+      });
+    }
+
+    if (data.districts !== undefined && data.districts !== "") {
+      if (!isAcceptableDistrictPref(data.districts)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["districts"],
+          message: "Please select a valid Jammu & Kashmir district or 'Any District'.",
+        });
+      }
+    }
+
+    if (
+      data.preferredVillage !== undefined &&
+      data.preferredVillage !== "" &&
+      data.preferredVillage.toLowerCase() !== "any" &&
+      data.preferredVillage.toLowerCase() !== ANY_VILLAGE_OPTION.toLowerCase()
+    ) {
+      const normalizedDistrict = normalizeDistrictPreference(data.districts);
+      if (normalizedDistrict === ANY_DISTRICT_OPTION) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["preferredVillage"],
+          message: "Select a specific preferred district before choosing a village.",
+        });
+      } else if (!isValidVillageForDistrict(normalizedDistrict, data.preferredVillage)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["preferredVillage"],
+          message: `Selected village does not belong to ${normalizedDistrict}.`,
+        });
+      }
+    }
+
+    if (data.education !== undefined && data.education !== "") {
+      if (!isAcceptableEducationPref(data.education)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["education"],
+          message: "Please choose a valid preferred education level.",
+        });
+      }
+    }
+  })
+  .transform((data) => {
+    const normalizedDistrict =
+      data.districts !== undefined
+        ? normalizeDistrictPreference(data.districts)
+        : undefined;
+    const normalizedVillage =
+      data.preferredVillage !== undefined
+        ? normalizeVillagePreference(normalizedDistrict, data.preferredVillage)
+        : undefined;
+    const normalizedEducation =
+      data.education !== undefined
+        ? normalizeEducationPreference(data.education)
+        : undefined;
+
+    return {
+      ...data,
+      districts: normalizedDistrict,
+      preferredVillage: normalizedVillage,
+      education: normalizedEducation,
+    };
+  });
 
 export const profileUpdateSchema = z.object({
   profileCreatedBy: optionalEnum(["SELF", "PARENT", "SIBLING", "GUARDIAN", "RELATIVE"]),
@@ -46,14 +151,6 @@ export const profileUpdateSchema = z.object({
   maritalStatus: optionalEnum(["NEVER_MARRIED", "DIVORCED", "WIDOWED", "AWAITING_DIVORCE"]),
   height: optionalBoundedInt(100, 250),
   physicalStatus: optionalEnum(["NORMAL", "PHYSICALLY_CHALLENGED"]),
-  state: optionalTrimmedString(100),
-  district: optionalTrimmedString(100),
-  city: optionalTrimmedString(100),
-  nativePlace: optionalTrimmedString(150),
-  community: optionalTrimmedString(100),
-  motherTongue: optionalTrimmedString(100),
-  languagesKnown: optionalTrimmedString(300),
-  willingnessToRelocate: optionalTrimmedString(100),
   highestEducation: optionalTrimmedString(150),
   educationDetails: optionalTrimmedString(300),
   institution: optionalTrimmedString(200),
@@ -65,18 +162,11 @@ export const profileUpdateSchema = z.object({
   incomePrivate: optionalBoolean(),
   workLocation: optionalTrimmedString(150),
   familyType: optionalTrimmedString(100),
-  familyValues: optionalTrimmedString(100),
   fathersOccupation: optionalTrimmedString(200),
   mothersOccupation: optionalTrimmedString(200),
   siblingsDetails: optionalTrimmedString(500),
   familyLocation: optionalTrimmedString(200),
   familyContactPreference: optionalTrimmedString(100),
-  diet: optionalTrimmedString(100),
-  smoking: optionalTrimmedString(50),
-  drinking: optionalTrimmedString(50),
-  hobbies: optionalTrimmedString(500),
-  religiousPractice: optionalTrimmedString(100),
-  marriageIntentions: optionalTrimmedString(1000),
   photoVisibility: optionalEnum(["ALL_MEMBERS", "CONNECTED_ONLY", "BLURRED"]),
   contactVisibility: optionalEnum(["ACCEPTED_ONLY", "PREMIUM_ONLY", "REQUEST_ONLY"]),
   partnerPreference: z.preprocess(

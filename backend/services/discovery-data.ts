@@ -1,4 +1,4 @@
-import { prisma, SAFE_MEMBER_SELECT } from "@backend/lib/prisma";
+import { prisma, SAFE_MEMBER_SELECT, SAFE_PHOTO_SELECT } from "@backend/lib/prisma";
 import { calculateAge, getSession } from "@backend/lib/auth";
 import { calculateCompatibility } from "@backend/lib/compatibility";
 
@@ -403,7 +403,8 @@ export async function getProfileDetailPageData(id: string) {
       },
       photos: {
         where: { isApproved: true },
-        orderBy: { isPrimary: "desc" },
+        select: SAFE_PHOTO_SELECT,
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
       },
       partnerPreference: true,
     },
@@ -494,10 +495,23 @@ export async function getProfileDetailPageData(id: string) {
   const compatibility = currentUserProfile
     ? calculateCompatibility(currentUserProfile, profile)
     : null;
+  const canViewClearPhotos =
+    isOwnProfile ||
+    isAdmin ||
+    isMutualMatch ||
+    profile.photoVisibility === "ALL_MEMBERS";
+
+  const sanitizedProfile = canViewClearPhotos
+    ? profile
+    : {
+        ...profile,
+        photos: [],
+      };
 
   return {
     accessGranted: true as const,
-    profile,
+    profile: sanitizedProfile,
+    photoPrivacyRestricted: !canViewClearPhotos,
     age,
     isMutualMatch,
     compatibility,

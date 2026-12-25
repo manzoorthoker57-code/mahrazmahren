@@ -1,1 +1,1 @@
-export { POST } from "@backend/api/profile/photo/route";
+export { GET, POST } from "@backend/api/profile/photo/route";
