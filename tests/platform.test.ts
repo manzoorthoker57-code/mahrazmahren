@@ -198,12 +198,13 @@ async function runTests() {
       phone: "9419012345",
       countryCode: "+91",
       password: "Kashmir@2026!",
-      confirmPassword: "Kashmir@2026!",
       dateOfBirth: "1998-05-15",
       gender: "MALE",
-      currentCountry: "India",
       termsAccepted: true,
     };
+
+    const validResult = registerSchema.safeParse(baseValidPayload);
+    assert(validResult.success === true, "Registration schema accepts single-page payload without confirmPassword or currentCountry");
 
     const massAssignResult = registerSchema.safeParse({
       ...baseValidPayload,
@@ -214,7 +215,6 @@ async function runTests() {
     const weakPwdResult = registerSchema.safeParse({
       ...baseValidPayload,
       password: "password123",
-      confirmPassword: "password123",
     });
     assert(weakPwdResult.success === false, "Strict schema rejects weak password lacking uppercase/symbol");
 
@@ -364,10 +364,8 @@ async function runTests() {
             phone: "9419077889",
             countryCode: "+91",
             password: "Kashmir@2026!",
-            confirmPassword: "Kashmir@2026!",
             dateOfBirth: "1998-06-15",
             gender: "FEMALE",
-            currentCountry: "India",
             profileCreatedBy: "PARENT",
             termsAccepted: true,
           }),
@@ -518,7 +516,6 @@ async function runTests() {
 
     const fieldConfigs = [
       { id: "register-password", name: "password", autoComplete: "new-password", value: "Kashmir@2026!" },
-      { id: "register-confirm-password", name: "confirmPassword", autoComplete: "new-password", value: "Kashmir@2026!" },
       { id: "login-password", name: "password", autoComplete: "current-password", value: "AdminPassword123!" },
     ];
 
@@ -569,10 +566,15 @@ async function runTests() {
       "LoginView excludes Quick Demo Logins section, seed cards, emails, and autofill helpers"
     );
     assert(
-      registerViewSource.includes('id="register-password"') &&
-        registerViewSource.includes('id="register-confirm-password"') &&
-        !registerViewSource.includes('type="password"'),
-      "RegisterView renders separate PasswordInput instances for Password and Confirm Password"
+      registerViewSource.includes("<PasswordInput") &&
+        registerViewSource.includes('id="register-password"') &&
+        !registerViewSource.includes('type="password"') &&
+        !registerViewSource.includes("confirmPassword") &&
+        !registerViewSource.includes("Confirm Password") &&
+        !registerViewSource.includes("currentCountry") &&
+        !registerViewSource.includes("Current Country of Residence") &&
+        !registerViewSource.includes("(Age:"),
+      "RegisterView renders single-page form with PasswordInput and excludes Confirm Password, Current Country, and bracketed age"
     );
     assert(
       passwordInputSource.includes("Hide password") &&

@@ -90,7 +90,6 @@ export const registerSchema = z
       .refine((val) => /[^A-Za-z0-9]/.test(val), {
         message: "Password must contain at least one special character",
       }),
-    confirmPassword: z.string().min(8).max(72),
     dateOfBirth: z
       .string()
       .trim()
@@ -116,14 +115,6 @@ export const registerSchema = z
   })
   .strict()
   .superRefine((data, ctx) => {
-    if (data.password !== data.confirmPassword) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["confirmPassword"],
-        message: "Passwords do not match",
-      });
-    }
-
     const emailLocalPart = data.email.split("@")[0];
     if (emailLocalPart && emailLocalPart.length >= 3 && data.password.toLowerCase().includes(emailLocalPart)) {
       ctx.addIssue({
