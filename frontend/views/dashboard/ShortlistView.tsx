@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Bookmark } from "lucide-react";
 import { ProfileCard } from "@frontend/components/discovery/ProfileCard";
+import type { UnlockPaymentStatusValue } from "@frontend/lib/payment-config";
 
 export function ShortlistView({
   currentUserId,
@@ -9,8 +10,16 @@ export function ShortlistView({
   currentUserId: string;
   items: Array<{
     id: string;
-    profile: any;
-    compatibility?: { totalScore: number; explanation: string; factors: any };
+    profile: {
+      id: string;
+      userId: string;
+      district: string;
+      user: {
+        id: string;
+        fullName: string;
+      };
+    };
+    unlockStatus?: UnlockPaymentStatusValue;
   }>;
 }) {
   return (
@@ -32,13 +41,13 @@ export function ShortlistView({
           <Bookmark className="w-10 h-10 text-stone-300 mx-auto" />
           <h3 className="font-serif font-bold text-lg text-emerald-950">No Saved Profiles</h3>
           <p className="text-stone-500 text-xs max-w-sm mx-auto">
-            When browsing discovery matches, click the bookmark icon to save profiles here.
+            When browsing Find Your Matches, click the bookmark icon to save profiles here.
           </p>
           <Link
             href="/discover"
             className="inline-block mt-2 py-2 px-6 rounded-xl font-bold text-xs text-white bg-[#0F382A]"
           >
-            Discover Matches
+            Find Your Matches
           </Link>
         </div>
       ) : (
@@ -48,7 +57,7 @@ export function ShortlistView({
               key={item.id}
               profile={item.profile}
               currentUserId={currentUserId}
-              compatibility={item.compatibility}
+              unlockStatus={item.unlockStatus}
               initialShortlisted={true}
             />
           ))}

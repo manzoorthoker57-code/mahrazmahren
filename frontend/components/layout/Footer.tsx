@@ -39,7 +39,7 @@ export function Footer() {
             <ul className="space-y-2 text-sm text-stone-300">
               <li>
                 <Link href="/discover" className="hover:text-amber-300 transition-colors">
-                  Discover Matches
+                  Find Your Matches
                 </Link>
               </li>
               <li>

@@ -31,7 +31,7 @@ export function MatchesView({
             href="/discover"
             className="inline-block mt-2 py-2 px-6 rounded-xl font-bold text-xs text-white bg-[#0F382A]"
           >
-            Explore Compatible Profiles
+            Find Your Matches
           </Link>
         </div>
       ) : (

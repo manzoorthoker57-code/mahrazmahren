@@ -27,6 +27,7 @@ export default async function AdminPage() {
       inquiriesList={data.inquiriesList}
       auditLogsList={data.auditLogsList}
       plansList={data.plansList}
+      unlockPaymentsList={data.unlockPaymentsList}
     />
   );
 }

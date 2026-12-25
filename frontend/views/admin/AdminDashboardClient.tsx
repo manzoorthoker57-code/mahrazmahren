@@ -20,7 +20,10 @@ import {
   Mail,
   Phone,
   Globe,
+  Eye,
+  IndianRupee,
 } from "lucide-react";
+import { UNLOCK_PAYMENT_STATUS_LABELS } from "@frontend/lib/payment-config";
 
 interface AdminDashboardClientProps {
   metrics: {
@@ -31,12 +34,14 @@ interface AdminDashboardClientProps {
     suspendedUsers: number;
     pendingReports: number;
     activeSubscriptions: number;
+    pendingUnlockPaymentsCount?: number;
   };
   initialPendingApprovals: any[];
   initialUsers: any[];
   initialReports: any[];
   initialInquiries: any[];
   initialAuditLogs: any[];
+  initialUnlockPayments?: any[];
   plans: any[];
   adminRole: string;
 }
@@ -48,15 +53,17 @@ export function AdminDashboardClient({
   initialReports,
   initialInquiries,
   initialAuditLogs,
+  initialUnlockPayments = [],
   plans,
   adminRole,
 }: AdminDashboardClientProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<
-    "overview" | "approvals" | "users" | "moderation" | "reports" | "inquiries" | "audit"
+    "overview" | "approvals" | "payments" | "users" | "moderation" | "reports" | "inquiries" | "audit"
   >("overview");
 
   const [pendingApprovals, setPendingApprovals] = useState(initialPendingApprovals);
+  const [unlockPayments, setUnlockPayments] = useState(initialUnlockPayments);
   const [users, setUsers] = useState(initialUsers);
   const [reports, setReports] = useState(initialReports);
   const [inquiries, setInquiries] = useState(initialInquiries);
@@ -64,6 +71,13 @@ export function AdminDashboardClient({
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [rejectModalUser, setRejectModalUser] = useState<any | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
+  const [rejectModalPayment, setRejectModalPayment] = useState<any | null>(null);
+  const [paymentRejectionReason, setPaymentRejectionReason] = useState("");
+  const [previewScreenshotPayment, setPreviewScreenshotPayment] = useState<any | null>(null);
+
+  const pendingUnlockPayments = unlockPayments.filter(
+    (p) => p.status === "PENDING_VERIFICATION"
+  );
 
   const handleSignupApproval = async (userId: string, approve: boolean, reason?: string) => {
     setLoadingAction(userId);
@@ -205,6 +219,33 @@ export function AdminDashboardClient({
     }
   };
 
+  const handlePaymentReview = async (
+    paymentId: string,
+    status: "APPROVED" | "REJECTED",
+    reason?: string
+  ) => {
+    setLoadingAction(paymentId);
+    try {
+      const res = await apiClient.put<{ success: boolean; payment: any }>(
+        `/api/admin/unlock-payments/${paymentId}`,
+        {
+          status,
+          ...(status === "REJECTED" ? { rejectionReason: reason?.trim() || "" } : {}),
+        }
+      );
+      if (res.ok && res.data?.payment) {
+        setUnlockPayments((prev) =>
+          prev.map((p) => (p.id === paymentId ? { ...p, ...res.data!.payment } : p))
+        );
+        setRejectModalPayment(null);
+        setPaymentRejectionReason("");
+        router.refresh();
+      }
+    } finally {
+      setLoadingAction(null);
+    }
+  };
+
   const filteredUsers = users.filter((u) =>
     u.fullName.toLowerCase().includes(userSearch.toLowerCase()) ||
     u.email.toLowerCase().includes(userSearch.toLowerCase()) ||
@@ -218,6 +259,7 @@ export function AdminDashboardClient({
         {[
           { id: "overview", label: "Overview & Metrics" },
           { id: "approvals", label: `Approval Queue (${pendingApprovals.length})` },
+          { id: "payments", label: `Payment Verifications (${pendingUnlockPayments.length})` },
           { id: "users", label: `User Directory (${users.length})` },
           { id: "moderation", label: "Profile Moderation Desk" },
           { id: "reports", label: `Reports (${reports.length})` },
@@ -241,6 +283,30 @@ export function AdminDashboardClient({
       {/* OVERVIEW TAB */}
       {activeTab === "overview" && (
         <div className="space-y-8">
+          {pendingUnlockPayments.length > 0 && (
+            <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+              <div className="flex items-start gap-3">
+                <IndianRupee className="w-5 h-5 text-emerald-800 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-serif font-bold text-base text-emerald-950">
+                    {pendingUnlockPayments.length} Profile Unlock Payment
+                    {pendingUnlockPayments.length === 1 ? "" : "s"} Pending Verification
+                  </p>
+                  <p className="text-xs text-stone-600">
+                    Verify J&amp;K Bank ₹190 UTR references and uploaded payment screenshots before unlocking profiles.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab("payments")}
+                className="px-5 py-2.5 rounded-xl font-bold text-xs text-amber-50 bg-[#0A2A1E] hover:bg-[#144634] transition-colors whitespace-nowrap"
+              >
+                Review Payments
+              </button>
+            </div>
+          )}
+
           {pendingApprovals.length > 0 && (
             <div className="bg-amber-50 border border-amber-300 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
               <div className="flex items-start gap-3">
@@ -265,7 +331,15 @@ export function AdminDashboardClient({
             </div>
           )}
 
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-4">
+            <div className="bg-emerald-50/70 p-5 rounded-2xl border border-emerald-200 shadow-xs">
+              <span className="text-[11px] font-bold text-emerald-900 uppercase tracking-wider">
+                Pending Payments
+              </span>
+              <p className="font-serif text-3xl font-bold text-emerald-800 mt-2">
+                {pendingUnlockPayments.length}
+              </p>
+            </div>
             <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
               <span className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
                 Total Users
@@ -815,6 +889,247 @@ export function AdminDashboardClient({
               >
                 {loadingAction === rejectModalUser.id ? "Declining..." : "Confirm Reject"}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PAYMENT VERIFICATIONS TAB */}
+      {activeTab === "payments" && (
+        <div className="bg-white rounded-3xl border border-stone-200 shadow-xs p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-stone-100 pb-4">
+            <div>
+              <h3 className="font-serif font-bold text-xl text-emerald-950">
+                Profile Unlock Payment Verifications (₹190)
+              </h3>
+              <p className="text-xs text-stone-500">
+                Verify bank transfer receipts before granting users full access to a matrimonial profile.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">
+                {pendingUnlockPayments.length} Pending
+              </span>
+              <span className="px-3 py-1 rounded-full bg-stone-100 text-stone-700 text-xs font-bold">
+                {unlockPayments.length} Total
+              </span>
+            </div>
+          </div>
+
+          {unlockPayments.length === 0 ? (
+            <div className="py-12 text-center space-y-2">
+              <CreditCard className="w-10 h-10 text-stone-300 mx-auto" />
+              <p className="font-serif font-bold text-emerald-950">No Payment Submissions Yet</p>
+              <p className="text-xs text-stone-500">
+                Submitted ₹190 profile unlock requests and screenshots will appear here for review.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {unlockPayments.map((payment) => (
+                <div
+                  key={payment.id}
+                  className="p-5 rounded-2xl border border-stone-200 bg-[#FAF7F0]/70 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+                >
+                  <div className="space-y-2.5 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                          payment.status === "PENDING_VERIFICATION"
+                            ? "bg-amber-100 text-amber-900 border border-amber-300"
+                            : payment.status === "APPROVED"
+                              ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
+                              : "bg-red-100 text-red-900 border border-red-300"
+                        }`}
+                      >
+                        {UNLOCK_PAYMENT_STATUS_LABELS[
+                          payment.status as keyof typeof UNLOCK_PAYMENT_STATUS_LABELS
+                        ] || payment.status}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-950 text-amber-300 text-xs font-bold">
+                        ₹{payment.amount}
+                      </span>
+                      <span className="text-xs text-stone-500">
+                        Submitted: {new Date(payment.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs pt-1">
+                      <div>
+                        <p className="text-stone-500 uppercase tracking-wider text-[10px] font-bold">
+                          Paying User
+                        </p>
+                        <p className="font-bold text-emerald-950 text-sm">
+                          {payment.user?.fullName}
+                        </p>
+                        <p className="text-stone-500">{payment.user?.email}</p>
+                      </div>
+
+                      <div>
+                        <p className="text-stone-500 uppercase tracking-wider text-[10px] font-bold">
+                          Profile Being Unlocked
+                        </p>
+                        <p className="font-bold text-emerald-950 text-sm">
+                          {payment.targetProfile?.user?.fullName}
+                        </p>
+                        <p className="text-stone-500">
+                          District: {payment.targetProfile?.district}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-stone-500 uppercase tracking-wider text-[10px] font-bold">
+                          UTR / Reference Number
+                        </p>
+                        <p className="font-mono font-bold text-emerald-950 text-sm">
+                          {payment.transactionReference}
+                        </p>
+                        <p className="text-stone-500">J&amp;K Bank ({payment.accountNumber})</p>
+                      </div>
+                    </div>
+
+                    {payment.reviewedAt && (
+                      <div className="text-xs text-stone-600 bg-white px-3 py-2 rounded-xl border border-stone-200 inline-flex flex-wrap items-center gap-2">
+                        <span>
+                          Admin Decision by{" "}
+                          <strong>{payment.reviewedBy?.fullName || "Administrator"}</strong> on{" "}
+                          {new Date(payment.reviewedAt).toLocaleString()}
+                        </span>
+                        {payment.rejectionReason && (
+                          <span className="text-red-700 font-semibold">
+                            — Reason: {payment.rejectionReason}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewScreenshotPayment(payment)}
+                      className="px-3.5 py-2 rounded-xl bg-white border border-stone-300 text-xs font-bold text-emerald-950 hover:bg-stone-50 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5 text-amber-700" />
+                      View Screenshot
+                    </button>
+
+                    {payment.status === "PENDING_VERIFICATION" && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={loadingAction === payment.id}
+                          onClick={() => handlePaymentReview(payment.id, "APPROVED")}
+                          className="px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          disabled={loadingAction === payment.id}
+                          onClick={() => {
+                            setRejectModalPayment(payment);
+                            setPaymentRejectionReason("");
+                          }}
+                          className="px-4 py-2 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          Reject
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Payment Rejection Modal */}
+      {rejectModalPayment && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 border border-red-200 shadow-2xl kv-animate-scale">
+            <h3 className="font-serif text-lg font-bold text-red-950">
+              Reject Payment — {rejectModalPayment.user?.fullName}
+            </h3>
+            <p className="text-xs text-stone-600">
+              Provide a clear reason so the user can submit corrected transaction details for UTR{" "}
+              <strong className="font-mono">{rejectModalPayment.transactionReference}</strong>.
+            </p>
+            <textarea
+              rows={3}
+              required
+              value={paymentRejectionReason}
+              onChange={(e) => setPaymentRejectionReason(e.target.value)}
+              placeholder="e.g. UTR not reflected in J&K Bank statement or screenshot cropped..."
+              className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-xs outline-hidden"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectModalPayment(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 bg-stone-100 hover:bg-stone-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  loadingAction === rejectModalPayment.id ||
+                  paymentRejectionReason.trim().length < 3
+                }
+                onClick={() =>
+                  handlePaymentReview(
+                    rejectModalPayment.id,
+                    "REJECTED",
+                    paymentRejectionReason
+                  )
+                }
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-red-700 hover:bg-red-800 disabled:opacity-50"
+              >
+                {loadingAction === rejectModalPayment.id
+                  ? "Rejecting..."
+                  : "Confirm Reject Payment"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Payment Screenshot Preview Modal */}
+      {previewScreenshotPayment && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 space-y-4 border border-stone-200 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <div>
+                <h3 className="font-serif text-lg font-bold text-emerald-950">
+                  Payment Receipt Screenshot
+                </h3>
+                <p className="text-xs text-stone-500">
+                  UTR:{" "}
+                  <span className="font-mono font-bold">
+                    {previewScreenshotPayment.transactionReference}
+                  </span>{" "}
+                  &middot; ₹{previewScreenshotPayment.amount} by{" "}
+                  {previewScreenshotPayment.user?.fullName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewScreenshotPayment(null)}
+                className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-xs font-bold text-stone-700 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            <div className="max-h-[70vh] overflow-auto rounded-2xl bg-stone-100 border border-stone-200 flex items-center justify-center p-2">
+              <img
+                src={previewScreenshotPayment.screenshotUrl}
+                alt={`Payment screenshot for UTR ${previewScreenshotPayment.transactionReference}`}
+                className="max-w-full max-h-[64vh] object-contain rounded-xl"
+              />
             </div>
           </div>
         </div>

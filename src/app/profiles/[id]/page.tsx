@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { getProfileDetailPageData } from "@backend/services/discovery-data";
 import { ProfileDetailView } from "@frontend/views/profiles/ProfileDetailView";
+import { ProfileUnlockScreen } from "@frontend/views/profiles/ProfileUnlockScreen";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,16 @@ export default async function ProfileDetailPage({
     notFound();
   }
 
+  if (!data.accessGranted) {
+    return (
+      <ProfileUnlockScreen
+        basicProfile={data.basicProfile}
+        isAuthenticated={data.isAuthenticated}
+        initialPayment={data.unlockPayment}
+      />
+    );
+  }
+
   return (
     <ProfileDetailView
       profile={data.profile}
@@ -24,6 +35,8 @@ export default async function ProfileDetailPage({
       compatibility={data.compatibility}
       isAuthenticated={data.isAuthenticated}
       isOwnProfile={data.isOwnProfile}
+      hasApprovedUnlock={data.hasApprovedUnlock}
+      isAdmin={data.isAdmin}
       hasShortlisted={data.hasShortlisted}
       interestSummary={data.interestSummary}
     />

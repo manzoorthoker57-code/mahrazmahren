@@ -39,6 +39,12 @@ enum InterestStatus {
   WITHDRAWN
 }
 
+enum UnlockPaymentStatus {
+  PENDING_VERIFICATION
+  APPROVED
+  REJECTED
+}
+
 model User {
   id                  String               @id @default(cuid())
   email               String               @unique
@@ -80,6 +86,8 @@ model User {
   moderationActions   ModerationAction[]   @relation("AdminModerations")
   moderationsReceived ModerationAction[]   @relation("UserModerations")
   consents            ConsentRecord[]
+  unlockPaymentsSubmitted ProfileUnlockPayment[] @relation("UnlockPaymentSubmitter")
+  unlockPaymentsReviewed  ProfileUnlockPayment[] @relation("UnlockPaymentReviewer")
 
   @@index([status])
   @@index([role, status])
@@ -179,6 +187,7 @@ model MatrimonialProfile {
   partnerPreference       PartnerPreference?
   shortlistedBy           Shortlist[]
   reports                 Report[]
+  unlockPayments          ProfileUnlockPayment[] @relation("UnlockedProfilePayments")
 
   @@index([profileStatus, district])
   @@index([profileStatus, createdAt])
@@ -465,4 +474,36 @@ model ConsentRecord {
   consentedAt DateTime @default(now())
 
   @@index([userId])
+}
+
+model ProfileUnlockPayment {
+  id                   String              @id @default(cuid())
+  userId               String
+  targetProfileId      String
+  amount               Int                 @default(190)
+  currency             String              @default("INR")
+  bankName             String              @default("Jammu & Kashmir Bank (J&K Bank)")
+  accountHolderName    String              @default("Manzoor Yousuf")
+  accountNumber        String              @default("0396040100504904")
+  ifscCode             String              @default("JAKA0BJHOSP")
+  transactionReference String              @unique
+  screenshotData       String
+  screenshotMimeType   String
+  screenshotFileName   String?
+  status               UnlockPaymentStatus @default(PENDING_VERIFICATION)
+  rejectionReason      String?
+  adminNotes           String?
+  reviewedById         String?
+  reviewedAt           DateTime?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  user                 User                @relation("UnlockPaymentSubmitter", fields: [userId], references: [id], onDelete: Cascade)
+  targetProfile        MatrimonialProfile  @relation("UnlockedProfilePayments", fields: [targetProfileId], references: [id], onDelete: Cascade)
+  reviewedBy           User?               @relation("UnlockPaymentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, targetProfileId])
+  @@index([status, createdAt])
+  @@index([targetProfileId])
+  @@index([reviewedById])
 }

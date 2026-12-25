@@ -1,13 +1,10 @@
 import Link from "next/link";
 import { Search, Users, FilterX } from "lucide-react";
 import { KASHMIR_DISTRICTS, DISCOVER_PROFESSIONS } from "@frontend/lib/constants";
+import type { DiscoverCardItem } from "@backend/services/discovery-data";
 import { ProfileCard } from "@frontend/components/discovery/ProfileCard";
 
-export interface DiscoverItem {
-  profile: any;
-  compatibility?: { totalScore: number; explanation: string; factors: any };
-  initialShortlisted: boolean;
-}
+export type DiscoverItem = DiscoverCardItem;
 
 export function DiscoverView({
   currentUserId,
@@ -36,7 +33,7 @@ export function DiscoverView({
               Kashmiri Community Matchmaking
             </span>
             <h1 className="font-serif text-3xl sm:text-4xl font-bold text-amber-50 mt-2">
-              Discover Life Partners
+              Find Your Matches
             </h1>
             <p className="text-stone-200/90 text-sm mt-1">
               Connect with admin-verified Kashmiri profiles seeking respectful matrimonial alliances.
@@ -202,7 +199,7 @@ export function DiscoverView({
               key={item.profile.id}
               profile={item.profile}
               currentUserId={currentUserId}
-              compatibility={item.compatibility}
+              unlockStatus={item.unlockStatus}
               initialShortlisted={item.initialShortlisted}
             />
           ))}

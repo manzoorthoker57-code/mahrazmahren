@@ -11,6 +11,7 @@ export function AdminView({
   inquiriesList,
   auditLogsList,
   plansList,
+  unlockPaymentsList = [],
 }: {
   officerName: string;
   role: string;
@@ -22,6 +23,7 @@ export function AdminView({
     suspendedUsers: number;
     pendingReports: number;
     activeSubscriptions: number;
+    pendingUnlockPaymentsCount?: number;
   };
   pendingApprovals: any[];
   usersList: any[];
@@ -29,6 +31,7 @@ export function AdminView({
   inquiriesList: any[];
   auditLogsList: any[];
   plansList: any[];
+  unlockPaymentsList?: any[];
 }) {
   return (
     <div className="py-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 kv-animate-fade-up">
@@ -59,6 +62,7 @@ export function AdminView({
         initialReports={reportsList}
         initialInquiries={inquiriesList}
         initialAuditLogs={auditLogsList}
+        initialUnlockPayments={unlockPaymentsList}
         plans={plansList}
         adminRole={role}
       />

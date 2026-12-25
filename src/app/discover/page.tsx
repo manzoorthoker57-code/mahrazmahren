@@ -16,7 +16,7 @@ interface DiscoverPageProps {
 }
 
 export const metadata = {
-  title: `Discover Kashmiri Matches | ${BRAND_NAME}`,
+  title: `Find Your Matches | ${BRAND_NAME}`,
   description: "Browse verified Kashmiri profiles across Srinagar, South & North Kashmir, and the global diaspora.",
 };
 

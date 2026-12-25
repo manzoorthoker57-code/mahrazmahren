@@ -110,31 +110,35 @@ export function buildProfessionWhereFilter(rawProfession?: string): Record<strin
   };
 }
 
-export async function getDiscoverPageData(params: DiscoverFilters) {
+import type { UnlockPaymentStatusValue } from "@frontend/lib/payment-config";
+
+export interface DiscoverCardItem {
+  profile: {
+    id: string;
+    userId: string;
+    district: string;
+    user: {
+      id: string;
+      fullName: string;
+    };
+  };
+  unlockStatus: UnlockPaymentStatusValue;
+  initialShortlisted: boolean;
+}
+
+export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
+  currentUserId: string | null;
+  items: DiscoverCardItem[];
+}> {
   const session = await getSession();
 
-  let currentUserProfile: any = null;
   let userShortlistedIds = new Set<string>();
+  const unlockStatusByProfileId = new Map<string, UnlockPaymentStatusValue>();
   const excludedUserIds: string[] = [];
 
   if (session) {
     excludedUserIds.push(session.userId);
-    const [ownProfile, shortlists, blocks] = await Promise.all([
-      prisma.matrimonialProfile.findUnique({
-        where: { userId: session.userId },
-        include: {
-          user: {
-            select: {
-              id: true,
-              fullName: true,
-              dateOfBirth: true,
-              gender: true,
-              currentCountry: true,
-            },
-          },
-          partnerPreference: true,
-        },
-      }),
+    const [shortlists, blocks, unlockPayments] = await Promise.all([
       prisma.shortlist.findMany({
         where: { userId: session.userId },
         select: { profileId: true },
@@ -145,10 +149,16 @@ export async function getDiscoverPageData(params: DiscoverFilters) {
         },
         select: { blockerId: true, blockedId: true },
       }),
+      prisma.profileUnlockPayment.findMany({
+        where: { userId: session.userId },
+        select: { targetProfileId: true, status: true },
+      }),
     ]);
 
-    currentUserProfile = ownProfile;
     userShortlistedIds = new Set(shortlists.map((s) => s.profileId));
+    for (const up of unlockPayments) {
+      unlockStatusByProfileId.set(up.targetProfileId, up.status);
+    }
     for (const block of blocks) {
       excludedUserIds.push(
         block.blockerId === session.userId ? block.blockedId : block.blockerId
@@ -181,23 +191,21 @@ export async function getDiscoverPageData(params: DiscoverFilters) {
     whereClause.AND = [...(whereClause.AND || []), professionFilter];
   }
 
+  // Only select minimal DB fields needed for age filtering and basic public card (Name + District).
+  // All private profile details remain stripped from server responses before payment approval.
   const profiles = await prisma.matrimonialProfile.findMany({
     where: whereClause,
-    include: {
+    select: {
+      id: true,
+      userId: true,
+      district: true,
       user: {
         select: {
           id: true,
           fullName: true,
           dateOfBirth: true,
-          gender: true,
-          currentCountry: true,
         },
       },
-      photos: {
-        where: { isApproved: true },
-        orderBy: { isPrimary: "desc" },
-      },
-      partnerPreference: true,
     },
     orderBy: { createdAt: "desc" },
   });
@@ -205,32 +213,141 @@ export async function getDiscoverPageData(params: DiscoverFilters) {
   const minAgeNum = params.minAge ? Number.parseInt(params.minAge, 10) : NaN;
   const maxAgeNum = params.maxAge ? Number.parseInt(params.maxAge, 10) : NaN;
 
-  const enrichedItems = profiles
-    .map((p) => {
+  const basicItems = profiles
+    .filter((p) => {
+      if (!Number.isFinite(minAgeNum) && !Number.isFinite(maxAgeNum)) {
+        return true;
+      }
       const age = calculateAge(new Date(p.user.dateOfBirth));
-      return {
-        profile: p,
-        age,
-        compatibility: currentUserProfile
-          ? calculateCompatibility(currentUserProfile, p)
-          : undefined,
-        initialShortlisted: userShortlistedIds.has(p.id),
-      };
-    })
-    .filter((item) => {
-      if (Number.isFinite(minAgeNum) && item.age < minAgeNum) return false;
-      if (Number.isFinite(maxAgeNum) && item.age > maxAgeNum) return false;
+      if (Number.isFinite(minAgeNum) && age < minAgeNum) return false;
+      if (Number.isFinite(maxAgeNum) && age > maxAgeNum) return false;
       return true;
-    });
+    })
+    .map((p) => ({
+      profile: {
+        id: p.id,
+        userId: p.userId,
+        district: p.district,
+        user: {
+          id: p.user.id,
+          fullName: p.user.fullName,
+        },
+      },
+      unlockStatus: unlockStatusByProfileId.get(p.id) || ("NONE" as const),
+      initialShortlisted: userShortlistedIds.has(p.id),
+    }));
 
   return {
     currentUserId: session?.userId || null,
-    items: enrichedItems,
+    items: basicItems,
   };
 }
 
 export async function getProfileDetailPageData(id: string) {
   const session = await getSession();
+
+  const profileHeader = await prisma.matrimonialProfile.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      userId: true,
+      district: true,
+      profileStatus: true,
+      user: {
+        select: {
+          id: true,
+          fullName: true,
+          status: true,
+        },
+      },
+    },
+  });
+
+  if (!profileHeader) {
+    return null;
+  }
+
+  const isOwnProfile = session?.userId === profileHeader.userId;
+  const isAdmin =
+    session?.role === "ADMIN" ||
+    session?.role === "SUPER_ADMIN" ||
+    session?.role === "MODERATOR";
+
+  if (!isOwnProfile && !isAdmin) {
+    if (
+      profileHeader.user.status !== "ACTIVE" ||
+      profileHeader.profileStatus !== "PUBLISHED"
+    ) {
+      return null;
+    }
+  }
+
+  if (session && !isOwnProfile) {
+    const blocked = await prisma.block.findFirst({
+      where: {
+        OR: [
+          { blockerId: session.userId, blockedId: profileHeader.userId },
+          { blockerId: profileHeader.userId, blockedId: session.userId },
+        ],
+      },
+      select: { id: true },
+    });
+
+    if (blocked) {
+      return null;
+    }
+  }
+
+  const paymentRecord =
+    session && !isOwnProfile && !isAdmin
+      ? await prisma.profileUnlockPayment.findUnique({
+          where: {
+            userId_targetProfileId: {
+              userId: session.userId,
+              targetProfileId: profileHeader.id,
+            },
+          },
+          select: {
+            id: true,
+            amount: true,
+            currency: true,
+            transactionReference: true,
+            screenshotMimeType: true,
+            screenshotFileName: true,
+            status: true,
+            rejectionReason: true,
+            reviewedAt: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        })
+      : null;
+
+  const unlockPayment = paymentRecord
+    ? {
+        ...paymentRecord,
+        screenshotUrl: `/api/payments/profile-unlock/${paymentRecord.id}/screenshot`,
+      }
+    : null;
+
+  const accessGranted =
+    isOwnProfile || isAdmin || paymentRecord?.status === "APPROVED";
+
+  if (!accessGranted) {
+    return {
+      accessGranted: false as const,
+      isAuthenticated: Boolean(session),
+      isOwnProfile: false as const,
+      isAdmin: false as const,
+      basicProfile: {
+        id: profileHeader.id,
+        userId: profileHeader.userId,
+        fullName: profileHeader.user.fullName,
+        district: profileHeader.district,
+      },
+      unlockPayment,
+    };
+  }
 
   const profile = await prisma.matrimonialProfile.findUnique({
     where: { id },
@@ -259,34 +376,6 @@ export async function getProfileDetailPageData(id: string) {
 
   if (!profile) {
     return null;
-  }
-
-  const isOwnProfile = session?.userId === profile.userId;
-  const isAdmin =
-    session?.role === "ADMIN" ||
-    session?.role === "SUPER_ADMIN" ||
-    session?.role === "MODERATOR";
-
-  if (!isOwnProfile && !isAdmin) {
-    if (profile.user.status !== "ACTIVE" || profile.profileStatus !== "PUBLISHED") {
-      return null;
-    }
-  }
-
-  if (session && !isOwnProfile) {
-    const blocked = await prisma.block.findFirst({
-      where: {
-        OR: [
-          { blockerId: session.userId, blockedId: profile.userId },
-          { blockerId: profile.userId, blockedId: session.userId },
-        ],
-      },
-      select: { id: true },
-    });
-
-    if (blocked) {
-      return null;
-    }
   }
 
   if (!isOwnProfile) {
@@ -366,31 +455,23 @@ export async function getProfileDetailPageData(id: string) {
     }
   }
 
-  const sanitizedProfile =
-    isOwnProfile || isMutualMatch || isAdmin
-      ? profile
-      : {
-          ...profile,
-          user: {
-            ...profile.user,
-            email: "",
-            phone: null,
-          },
-        };
-
   const age = calculateAge(new Date(profile.user.dateOfBirth));
   const compatibility = currentUserProfile
     ? calculateCompatibility(currentUserProfile, profile)
     : null;
 
   return {
-    profile: sanitizedProfile,
+    accessGranted: true as const,
+    profile,
     age,
     isMutualMatch,
     compatibility,
     isAuthenticated: Boolean(session),
     isOwnProfile,
+    isAdmin,
+    hasApprovedUnlock: paymentRecord?.status === "APPROVED",
     hasShortlisted,
     interestSummary,
+    unlockPayment,
   };
 }

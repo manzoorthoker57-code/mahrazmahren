@@ -1,6 +1,6 @@
 import { prisma, SAFE_MEMBER_SELECT } from "@backend/lib/prisma";
 import { calculateAge, getSession } from "@backend/lib/auth";
-import { calculateCompatibility } from "@backend/lib/compatibility";
+import type { UnlockPaymentStatusValue } from "@frontend/lib/payment-config";
 
 const INTEREST_USER_SELECT = {
   ...SAFE_MEMBER_SELECT,
@@ -241,43 +241,44 @@ export async function getShortlistPageData() {
   const session = await getSession();
   if (!session) return null;
 
-  const [currentUserProfile, shortlists] = await Promise.all([
-    prisma.matrimonialProfile.findUnique({
-      where: { userId: session.userId },
-      include: {
-        user: { select: SAFE_MEMBER_SELECT },
-        partnerPreference: true,
-      },
-    }),
+  const [shortlists, unlockPayments] = await Promise.all([
     prisma.shortlist.findMany({
       where: { userId: session.userId },
-      include: {
+      select: {
+        id: true,
         profile: {
-          include: {
+          select: {
+            id: true,
+            userId: true,
+            district: true,
             user: {
               select: {
                 id: true,
                 fullName: true,
-                dateOfBirth: true,
-                gender: true,
-                currentCountry: true,
               },
             },
-            photos: { where: { isApproved: true } },
-            partnerPreference: true,
           },
         },
       },
       orderBy: { createdAt: "desc" },
     }),
+    prisma.profileUnlockPayment.findMany({
+      where: { userId: session.userId },
+      select: { targetProfileId: true, status: true },
+    }),
   ]);
+
+  const unlockMap = new Map<string, UnlockPaymentStatusValue>();
+  for (const up of unlockPayments) {
+    unlockMap.set(up.targetProfileId, up.status);
+  }
 
   return {
     currentUserId: session.userId,
     items: shortlists.map((s) => ({
       id: s.id,
       profile: s.profile,
-      compatibility: currentUserProfile ? calculateCompatibility(currentUserProfile, s.profile) : undefined,
+      unlockStatus: unlockMap.get(s.profile.id) || ("NONE" as const),
     })),
   };
 }

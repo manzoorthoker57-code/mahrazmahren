@@ -211,7 +211,7 @@ export function InterestsTabs({
                 href="/discover"
                 className="inline-block mt-2 py-2 px-5 bg-[#0F382A] text-white rounded-xl text-xs font-bold"
               >
-                Browse Candidates
+                Find Your Matches
               </Link>
             </div>
           ) : (

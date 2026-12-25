@@ -8,8 +8,6 @@ import {
   CheckCircle2,
   Users,
   MapPin,
-  GraduationCap,
-  Briefcase,
   ChevronRight,
   Award,
   Clock,
@@ -17,7 +15,16 @@ import {
   Crown,
 } from "lucide-react";
 
-export function HomeView({ featuredProfiles }: { featuredProfiles: any[] }) {
+export function HomeView({
+  featuredProfiles,
+}: {
+  featuredProfiles: Array<{
+    id: string;
+    userId: string;
+    district: string;
+    user: { id: string; fullName: string };
+  }>;
+}) {
   return (
     <div className="space-y-24 pb-20 kv-parchment-tint">
       {/* ROYAL KASHMIR EDITORIAL HERO */}
@@ -62,7 +69,7 @@ export function HomeView({ featuredProfiles }: { featuredProfiles: any[] }) {
                   href="/discover"
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-4 rounded-2xl text-base font-semibold text-amber-100 bg-white/10 hover:bg-white/18 border border-amber-400/35 transition-all duration-300 backdrop-blur-sm"
                 >
-                  Explore Verified Matches
+                  Find Your Matches
                   <Search className="w-4 h-4 text-amber-300" />
                 </Link>
               </div>
@@ -190,7 +197,7 @@ export function HomeView({ featuredProfiles }: { featuredProfiles: any[] }) {
                     className="w-full mt-2 py-3.5 px-4 rounded-xl font-bold text-amber-50 bg-[#0A2A1E] hover:bg-[#144634] shadow-lg transition-all duration-300 hover:-translate-y-0.5 flex items-center justify-center gap-2"
                   >
                     <Search className="w-4 h-4 text-amber-400" />
-                    Search Verified Matches
+                    Find Your Matches
                   </button>
                 </form>
               </div>
@@ -267,69 +274,61 @@ export function HomeView({ featuredProfiles }: { featuredProfiles: any[] }) {
             href="/discover"
             className="inline-flex items-center gap-2 text-sm font-bold text-emerald-950 bg-white px-5 py-2.5 rounded-xl border border-amber-400/50 hover:bg-[#0A2A1E] hover:text-amber-200 transition-all shadow-xs"
           >
-            Browse Full Directory
+            Find Your Matches
             <ChevronRight className="w-4 h-4" />
           </Link>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {featuredProfiles.map((p) => {
-            const age = p.computedAge;
-            const primaryPhoto =
-              p.photos[0]?.url ||
-              "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400";
-
-            return (
-              <div
-                key={p.id}
-                className="bg-white rounded-3xl overflow-hidden border border-stone-200/90 kv-card-royal flex flex-col group"
-              >
-                <div className="relative h-64 overflow-hidden bg-stone-100">
-                  <img
-                    src={primaryPhoto}
-                    alt={p.user.fullName}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                  />
-                  <div className="absolute top-3 right-3 bg-[#0A2A1E]/90 text-amber-300 text-xs font-semibold px-3 py-1 rounded-full flex items-center gap-1 backdrop-blur-sm border border-amber-400/35 shadow-sm">
+          {featuredProfiles.map((p) => (
+            <div
+              key={p.id}
+              className="bg-white rounded-3xl overflow-hidden border border-stone-200/90 kv-card-royal flex flex-col justify-between group"
+            >
+              <div className="bg-gradient-to-br from-[#0A2A1E] via-[#0F382A] to-[#144634] p-5 text-white border-b border-amber-400/25">
+                <div className="flex items-center justify-between">
+                  <span className="bg-emerald-950/90 text-amber-300 text-xs font-semibold px-3 py-1 rounded-full inline-flex items-center gap-1 border border-amber-400/35 shadow-sm">
                     <ShieldCheck className="w-3.5 h-3.5" />
                     Verified
-                  </div>
-                  <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-4 text-white">
-                    <p className="font-serif font-bold text-lg leading-tight">
-                      {p.user.fullName}
-                    </p>
-                    <p className="text-xs text-amber-200 font-medium mt-0.5">
-                      {age} yrs • {p.district}, Kashmir
-                    </p>
-                  </div>
+                  </span>
+                  <Lock className="w-4 h-4 text-amber-300/80" />
                 </div>
-
-                <div className="p-5 space-y-3 flex-1 flex flex-col justify-between bg-gradient-to-b from-white to-[#FAF7F0]/70">
-                  <div className="space-y-2 text-xs text-stone-600">
-                    <div className="flex items-center gap-2">
-                      <GraduationCap className="w-3.5 h-3.5 text-emerald-800 flex-shrink-0" />
-                      <span className="truncate font-medium">{p.highestEducation}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Briefcase className="w-3.5 h-3.5 text-emerald-800 flex-shrink-0" />
-                      <span className="truncate font-medium">{p.profession}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <MapPin className="w-3.5 h-3.5 text-emerald-800 flex-shrink-0" />
-                      <span className="truncate">{p.city || p.district}</span>
-                    </div>
-                  </div>
-
-                  <Link
-                    href={`/profiles/${p.id}`}
-                    className="w-full py-2.5 text-center text-xs font-bold text-emerald-950 bg-[#F3ECDD] hover:bg-[#0A2A1E] hover:text-amber-200 rounded-xl transition-all duration-300 block border border-amber-400/30"
-                  >
-                    Inspect Full Profile
-                  </Link>
+                <div className="mt-5">
+                  <p className="text-[11px] uppercase tracking-widest text-amber-300/90 font-semibold">
+                    Profile Name
+                  </p>
+                  <p className="font-serif font-bold text-xl leading-tight mt-0.5 text-white">
+                    {p.user.fullName}
+                  </p>
                 </div>
               </div>
-            );
-          })}
+
+              <div className="p-5 space-y-4 flex-1 flex flex-col justify-between bg-gradient-to-b from-white to-[#FAF7F0]/70">
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 text-sm text-emerald-950 bg-[#FDFBF7] px-3 py-2.5 rounded-2xl border border-stone-200/80">
+                    <MapPin className="w-4 h-4 text-amber-700 flex-shrink-0" />
+                    <div>
+                      <span className="text-[11px] uppercase tracking-wider text-stone-500 block leading-none">
+                        District
+                      </span>
+                      <span className="font-semibold text-sm">{p.district}</span>
+                    </div>
+                  </div>
+                  <p className="text-xs text-stone-500 leading-relaxed">
+                    Complete personal profile &amp; photo locked for member privacy.
+                  </p>
+                </div>
+
+                <Link
+                  href={`/profiles/${p.id}`}
+                  className="w-full py-2.5 text-center text-xs font-bold text-white bg-[#0A2A1E] hover:bg-[#144634] rounded-xl transition-all duration-300 flex items-center justify-center gap-1.5"
+                >
+                  <Lock className="w-3.5 h-3.5 text-amber-300" />
+                  View Full Profile
+                </Link>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 

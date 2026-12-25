@@ -23,6 +23,8 @@ export function ProfileDetailView({
   compatibility,
   isAuthenticated = false,
   isOwnProfile = false,
+  hasApprovedUnlock = false,
+  isAdmin = false,
   hasShortlisted = false,
   interestSummary = null,
 }: {
@@ -32,6 +34,8 @@ export function ProfileDetailView({
   compatibility: { totalScore: number } | null;
   isAuthenticated?: boolean;
   isOwnProfile?: boolean;
+  hasApprovedUnlock?: boolean;
+  isAdmin?: boolean;
   hasShortlisted?: boolean;
   interestSummary?: {
     id: string;
@@ -53,7 +57,7 @@ export function ProfileDetailView({
           className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-950 hover:text-amber-700 transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          Back to Discovery Matches
+          Back to Find Your Matches
         </Link>
       </div>
 
@@ -272,7 +276,7 @@ export function ProfileDetailView({
           </div>
         </div>
 
-        {isMutualMatch || isOwnProfile ? (
+        {isMutualMatch || isOwnProfile || hasApprovedUnlock || isAdmin ? (
           <div className="p-4 bg-emerald-950/80 rounded-2xl border border-amber-400/30 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
             <div className="flex items-center gap-3">
               <Phone className="w-5 h-5 text-amber-400" />

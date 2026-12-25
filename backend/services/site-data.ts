@@ -1,5 +1,5 @@
-import { prisma, SAFE_MEMBER_SELECT } from "@backend/lib/prisma";
-import { calculateAge, getSession } from "@backend/lib/auth";
+import { prisma } from "@backend/lib/prisma";
+import { getSession } from "@backend/lib/auth";
 
 export async function getLayoutUserNavData() {
   const session = await getSession();
@@ -32,24 +32,38 @@ export async function getLayoutUserNavData() {
   };
 }
 
-export async function getHomePageData() {
+export interface HomeFeaturedProfile {
+  id: string;
+  userId: string;
+  district: string;
+  user: {
+    id: string;
+    fullName: string;
+  };
+}
+
+export async function getHomePageData(): Promise<HomeFeaturedProfile[]> {
   const featuredProfiles = await prisma.matrimonialProfile.findMany({
     where: {
       profileStatus: "PUBLISHED",
       user: { status: "ACTIVE" },
     },
-    include: {
-      user: { select: SAFE_MEMBER_SELECT },
-      photos: { where: { isPrimary: true } },
+    select: {
+      id: true,
+      userId: true,
+      district: true,
+      user: {
+        select: {
+          id: true,
+          fullName: true,
+        },
+      },
     },
     take: 4,
     orderBy: { createdAt: "desc" },
   });
 
-  return featuredProfiles.map((p) => ({
-    ...p,
-    computedAge: calculateAge(new Date(p.user.dateOfBirth)),
-  }));
+  return featuredProfiles;
 }
 
 export async function getPricingPageData() {

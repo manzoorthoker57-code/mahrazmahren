@@ -19,7 +19,7 @@ export function MobileNav({ user }: MobileNavProps) {
 
   const navItems = [
     { label: "Home", href: "/", icon: Home },
-    { label: "Discover", href: "/discover", icon: Compass },
+    { label: "Find Matches", href: "/discover", icon: Compass },
     { label: "Interests", href: user ? "/dashboard/interests" : "/login", icon: Heart },
     {
       label: "Messages",

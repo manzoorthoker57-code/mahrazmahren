@@ -29,6 +29,25 @@ import { DiscoverView } from "../frontend/views/discover/DiscoverView";
 import { ContactView } from "../frontend/views/contact/ContactView";
 import { Footer } from "../frontend/components/layout/Footer";
 import { DashboardView } from "../frontend/views/dashboard/DashboardView";
+import { HomeView } from "../frontend/views/home/HomeView";
+import {
+  normalizeAndValidateUtr,
+  validateScreenshotFile,
+} from "../backend/lib/payment-security";
+import {
+  PROFILE_UNLOCK_FEE_INR,
+  UNLOCK_BANK_DETAILS,
+  UNLOCK_PAYMENT_STATUS_LABELS,
+} from "../frontend/lib/payment-config";
+import { GET as profileDetailGet } from "../backend/api/profiles/[id]/route";
+import {
+  GET as unlockPaymentGet,
+  POST as unlockPaymentPost,
+} from "../backend/api/payments/profile-unlock/route";
+import { GET as unlockScreenshotGet } from "../backend/api/payments/profile-unlock/[id]/screenshot/route";
+import { GET as adminUnlockListGet } from "../backend/api/admin/unlock-payments/route";
+import { PUT as adminUnlockReviewPut } from "../backend/api/admin/unlock-payments/[id]/route";
+import { getProfileDetailPageData } from "../backend/services/discovery-data";
 
 async function runTests() {
   console.log(`🧪 Starting ${BRAND_NAME} Platform Test Suite...\n`);
@@ -887,6 +906,331 @@ async function runTests() {
         !dashboardManzoor.includes("Assalamu Alaikum"),
       "DashboardView dynamically renders 'Welcome back, {userName}' without Assalamu Alaikum"
     );
+  }
+
+  // TEST SUITE 12: FIND YOUR MATCHES PRIVACY, ₹190 PROFILE UNLOCK & ADMIN VERIFICATION
+  console.log("\n▶️  12. Find Your Matches Privacy, ₹190 Profile Unlock & Admin Verification Tests:");
+  {
+    assert(
+      PROFILE_UNLOCK_FEE_INR === 190 &&
+        UNLOCK_BANK_DETAILS.bankName === "Jammu & Kashmir Bank (J&K Bank)" &&
+        UNLOCK_BANK_DETAILS.accountHolderName === "Manzoor Yousuf" &&
+        UNLOCK_BANK_DETAILS.accountNumber === "0396040100504904" &&
+        UNLOCK_BANK_DETAILS.ifscCode === "JAKA0BJHOSP" &&
+        UNLOCK_BANK_DETAILS.amountInr === 190 &&
+        UNLOCK_BANK_DETAILS.instruction.includes("Transfer ₹190 to the bank account above") &&
+        UNLOCK_PAYMENT_STATUS_LABELS.PENDING_VERIFICATION === "Pending Verification" &&
+        UNLOCK_PAYMENT_STATUS_LABELS.APPROVED === "Approved" &&
+        UNLOCK_PAYMENT_STATUS_LABELS.REJECTED === "Rejected",
+      "Payment configuration stores exact ₹190 fee, J&K Bank details, instruction, and status labels"
+    );
+
+    const renameTargets = [
+      "frontend/components/layout/Navbar.tsx",
+      "frontend/components/layout/Footer.tsx",
+      "frontend/views/discover/DiscoverView.tsx",
+      "frontend/views/dashboard/DashboardView.tsx",
+      "frontend/views/dashboard/ShortlistView.tsx",
+      "frontend/views/profiles/ProfileDetailView.tsx",
+      "src/app/discover/page.tsx",
+    ];
+    assert(
+      renameTargets.every((f) => {
+        const src = readFileSync(join(process.cwd(), f), "utf8");
+        return src.includes("Find Your Matches") && !src.includes("Discover Matches");
+      }),
+      "Navigation, headings, and CTAs consistently use 'Find Your Matches' instead of 'Discover Matches'"
+    );
+
+    assert(
+      normalizeAndValidateUtr(" utr_4298-1045 ") === "UTR_4298-1045" &&
+        normalizeAndValidateUtr("123") === null &&
+        normalizeAndValidateUtr("BAD<SCRIPT>") === null,
+      "UTR validator normalizes valid bank references and rejects malformed inputs"
+    );
+
+    const validPngBytes = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(120, 0x00),
+    ]);
+    const validPngBlob = new File([validPngBytes], "receipt.png", { type: "image/png" });
+    const fakeHtmlPng = new File([Buffer.from("<html><script>alert(1)</script></html>".repeat(5))], "receipt.png", {
+      type: "image/png",
+    });
+    const oversizedPng = new File([Buffer.alloc(2 * 1024 * 1024 + 50, 1)], "huge.png", {
+      type: "image/png",
+    });
+    oversizedPng; // ensure large size boundary check
+
+    const validPngRes = await validateScreenshotFile(validPngBlob);
+    const fakePngRes = await validateScreenshotFile(fakeHtmlPng);
+    const oversizedRes = await validateScreenshotFile(oversizedPng);
+    assert(
+      validPngRes.ok === true &&
+        validPngRes.mimeType === "image/png" &&
+        fakePngRes.ok === false &&
+        oversizedRes.ok === false,
+      "Screenshot validator verifies PNG magic bytes, rejects spoofed HTML, and enforces 2 MB cap"
+    );
+
+    const discoverMarkup = renderToStaticMarkup(
+      createElement(DiscoverView, { currentUserId: null, items: [], params: {} })
+    );
+    assert(
+      discoverMarkup.includes("Find Your Matches") && !discoverMarkup.includes("Discover Life Partners"),
+      "DiscoverView renders updated heading 'Find Your Matches'"
+    );
+
+    const homeLockedMarkup = renderToStaticMarkup(
+      createElement(HomeView, {
+        featuredProfiles: [
+          {
+            id: "prof-lock-test",
+            userId: "user-lock-test",
+            district: "Baramulla",
+            user: { id: "user-lock-test", fullName: "Locked Member Test" },
+          },
+        ],
+      })
+    );
+    assert(
+      homeLockedMarkup.includes("Locked Member Test") &&
+        homeLockedMarkup.includes("Baramulla") &&
+        homeLockedMarkup.includes("View Full Profile") &&
+        !homeLockedMarkup.includes("<img"),
+      "HomeView featured cards show only Name, District, and View Full Profile without photos"
+    );
+
+    const unauthRoutesOk =
+      proxy(new NextRequest("http://localhost:3000/api/profiles/abc")).status === 401 &&
+      proxy(new NextRequest("http://localhost:3000/api/payments/profile-unlock")).status === 401 &&
+      proxy(new NextRequest("http://localhost:3000/api/admin/unlock-payments")).status === 401 &&
+      (await profileDetailGet(new Request("http://localhost:3000/api/profiles/abc"), {
+        params: Promise.resolve({ id: "abc" }),
+      })).status === 401 &&
+      (await unlockPaymentGet(new Request("http://localhost:3000/api/payments/profile-unlock"), {})).status === 401 &&
+      (await unlockPaymentPost(new Request("http://localhost:3000/api/payments/profile-unlock", { method: "POST" }), {}))
+        .status === 401 &&
+      (await unlockScreenshotGet(
+        new Request("http://localhost:3000/api/payments/profile-unlock/abc/screenshot"),
+        { params: Promise.resolve({ id: "abc" }) }
+      )).status === 401 &&
+      (await adminUnlockListGet(new Request("http://localhost:3000/api/admin/unlock-payments"), {})).status === 401 &&
+      (await adminUnlockReviewPut(
+        new Request("http://localhost:3000/api/admin/unlock-payments/abc", { method: "PUT" }),
+        { params: Promise.resolve({ id: "abc" }) }
+      )).status === 401;
+    assert(
+      unauthRoutesOk,
+      "All new unlock payment, screenshot, profile, and admin review endpoints reject unauthenticated access (401)"
+    );
+
+    const tag = Date.now();
+    const dummyHash = await bcrypt.hash("12345", 10);
+    let buyerId: string | null = null;
+    let candidateUserId: string | null = null;
+    let candidateProfileId: string | null = null;
+    let adminUserId: string | null = null;
+    try {
+      const buyer = await prisma.user.create({
+        data: {
+          email: `unlock.buyer.${tag}@example.com`,
+          passwordHash: dummyHash,
+          fullName: "Buyer Test Member",
+          phone: "9419112233",
+          dateOfBirth: new Date("1995-05-10"),
+          gender: "MALE",
+          role: "USER",
+          status: "ACTIVE",
+        },
+        select: { id: true },
+      });
+      const candidate = await prisma.user.create({
+        data: {
+          email: `unlock.candidate.${tag}@example.com`,
+          passwordHash: dummyHash,
+          fullName: "Candidate Secret Profile",
+          phone: "9900887766",
+          dateOfBirth: new Date("1996-08-14"),
+          gender: "FEMALE",
+          role: "USER",
+          status: "ACTIVE",
+          profile: {
+            create: {
+              maritalStatus: "NEVER_MARRIED",
+              height: 165,
+              district: "Anantnag",
+              highestEducation: "Cardiothoracic Specialist",
+              profession: "Hospital Consultant",
+              bio: "CONFIDENTIAL_BIO_MARKER",
+              familyValues: "CONFIDENTIAL_FAMILY_MARKER",
+              profileStatus: "PUBLISHED",
+              photos: {
+                create: {
+                  url: "https://example.com/private-photo-secret.jpg",
+                  isPrimary: true,
+                  isApproved: true,
+                },
+              },
+            },
+          },
+        },
+        select: { id: true, profile: { select: { id: true } } },
+      });
+      const reviewer = await prisma.user.create({
+        data: {
+          email: `unlock.admin.${tag}@example.com`,
+          passwordHash: dummyHash,
+          fullName: "Payment Reviewer Admin",
+          dateOfBirth: new Date("1988-01-01"),
+          gender: "MALE",
+          role: "ADMIN",
+          status: "ACTIVE",
+        },
+        select: { id: true },
+      });
+
+      buyerId = buyer.id;
+      candidateUserId = candidate.id;
+      candidateProfileId = candidate.profile!.id;
+      adminUserId = reviewer.id;
+      const targetProfileId = candidateProfileId;
+      const verifiedBuyerId = buyerId;
+
+      const discoverRes = await getDiscoverPageData({ district: "Anantnag" });
+      const cardMatch = discoverRes.items.find((i) => i.profile.id === candidateProfileId);
+      const serializedCard = JSON.stringify(cardMatch);
+      assert(
+        Boolean(cardMatch) &&
+          cardMatch!.profile.user.fullName === "Candidate Secret Profile" &&
+          cardMatch!.profile.district === "Anantnag" &&
+          !serializedCard.includes("CONFIDENTIAL_BIO_MARKER") &&
+          !serializedCard.includes("CONFIDENTIAL_FAMILY_MARKER") &&
+          !serializedCard.includes("Cardiothoracic Specialist") &&
+          !serializedCard.includes("Hospital Consultant") &&
+          !serializedCard.includes("9900887766") &&
+          !serializedCard.includes("private-photo-secret"),
+        "Find Your Matches server query returns ONLY Name + District and strips all private fields"
+      );
+
+      const lockedDetail = await getProfileDetailPageData(targetProfileId);
+      const serializedLocked = JSON.stringify(lockedDetail);
+      assert(
+        lockedDetail !== null &&
+          lockedDetail.accessGranted === false &&
+          !("profile" in lockedDetail) &&
+          lockedDetail.basicProfile.fullName === "Candidate Secret Profile" &&
+          lockedDetail.basicProfile.district === "Anantnag" &&
+          !serializedLocked.includes("CONFIDENTIAL_BIO_MARKER") &&
+          !serializedLocked.includes("Cardiothoracic Specialist") &&
+          !serializedLocked.includes("private-photo-secret") &&
+          !serializedLocked.includes("9900887766"),
+        "Profile detail data service blocks private details before payment approval"
+      );
+
+      const homeList = await getHomePageData();
+      const homeJson = JSON.stringify(homeList);
+      assert(
+        !homeJson.includes("photos") &&
+          !homeJson.includes("highestEducation") &&
+          !homeJson.includes("profession") &&
+          !homeJson.includes("computedAge") &&
+          !homeJson.includes("dateOfBirth"),
+        "Home page featured query exposes only Name + District with zero private fields"
+      );
+
+      const paymentRecord = await prisma.profileUnlockPayment.create({
+        data: {
+          userId: verifiedBuyerId,
+          targetProfileId: targetProfileId,
+          amount: PROFILE_UNLOCK_FEE_INR,
+          currency: "INR",
+          bankName: UNLOCK_BANK_DETAILS.bankName,
+          accountHolderName: UNLOCK_BANK_DETAILS.accountHolderName,
+          accountNumber: UNLOCK_BANK_DETAILS.accountNumber,
+          ifscCode: UNLOCK_BANK_DETAILS.ifscCode,
+          transactionReference: `UTRTEST${tag}`,
+          screenshotData: validPngRes.ok ? validPngRes.dataUrl : "",
+          screenshotMimeType: "image/png",
+          screenshotFileName: "receipt.png",
+          status: "PENDING_VERIFICATION",
+        },
+      });
+      assert(
+        paymentRecord.status === "PENDING_VERIFICATION" && paymentRecord.amount === 190,
+        "Submitted unlock payment starts strictly in PENDING_VERIFICATION status with ₹190"
+      );
+
+      let duplicateBlocked = false;
+      try {
+        await prisma.profileUnlockPayment.create({
+          data: {
+            userId: verifiedBuyerId,
+            targetProfileId: targetProfileId,
+            amount: 190,
+            currency: "INR",
+            bankName: UNLOCK_BANK_DETAILS.bankName,
+            accountHolderName: UNLOCK_BANK_DETAILS.accountHolderName,
+            accountNumber: UNLOCK_BANK_DETAILS.accountNumber,
+            ifscCode: UNLOCK_BANK_DETAILS.ifscCode,
+            transactionReference: `UTRTEST2${tag}`,
+            screenshotData: validPngRes.ok ? validPngRes.dataUrl : "",
+            screenshotMimeType: "image/png",
+            status: "PENDING_VERIFICATION",
+          },
+        });
+      } catch {
+        duplicateBlocked = true;
+      }
+      assert(duplicateBlocked, "Database unique constraint prevents duplicate unlock payments for the same profile");
+
+      const rejected = await prisma.profileUnlockPayment.update({
+        where: { id: paymentRecord.id },
+        data: {
+          status: "REJECTED",
+          rejectionReason: "UTR mismatch in statement",
+          reviewedById: adminUserId,
+          reviewedAt: new Date(),
+        },
+      });
+      assert(
+        rejected.status === "REJECTED" && rejected.reviewedById === adminUserId && rejected.reviewedAt !== null,
+        "Admin rejection records REJECTED status, reason, reviewer ID, and timestamp"
+      );
+
+      const resubmitted = await prisma.profileUnlockPayment.update({
+        where: { id: paymentRecord.id },
+        data: {
+          transactionReference: `UTRCORR${tag}`,
+          status: "PENDING_VERIFICATION",
+          rejectionReason: null,
+          reviewedById: null,
+          reviewedAt: null,
+        },
+      });
+      assert(
+        resubmitted.status === "PENDING_VERIFICATION" && resubmitted.transactionReference === `UTRCORR${tag}`,
+        "Rejected payment allows user resubmission back to PENDING_VERIFICATION"
+      );
+
+      const approved = await prisma.profileUnlockPayment.update({
+        where: { id: paymentRecord.id },
+        data: {
+          status: "APPROVED",
+          reviewedById: adminUserId,
+          reviewedAt: new Date(),
+        },
+      });
+      assert(
+        approved.status === "APPROVED" && approved.reviewedById === adminUserId && approved.reviewedAt !== null,
+        "Admin approval records APPROVED decision, reviewer, and timestamp"
+      );
+    } finally {
+      const cleanupUserIds = [buyerId, candidateUserId, adminUserId].filter(Boolean) as string[];
+      if (cleanupUserIds.length > 0) {
+        await prisma.user.deleteMany({ where: { id: { in: cleanupUserIds } } });
+      }
+    }
   }
 
   console.log(`\n========================================`);

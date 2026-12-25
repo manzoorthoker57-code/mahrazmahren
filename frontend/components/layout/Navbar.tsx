@@ -58,7 +58,7 @@ export function Navbar({ user }: NavbarProps) {
               className={`${navLinkClass("/discover")} flex items-center gap-1.5`}
             >
               <Compass className="w-4 h-4 text-amber-600" />
-              Discover Matches
+              Find Your Matches
             </Link>
             <Link href="/how-it-works" className={navLinkClass("/how-it-works")}>
               How It Works
@@ -186,7 +186,7 @@ export function Navbar({ user }: NavbarProps) {
             onClick={() => setMobileMenuOpen(false)}
             className="block px-3 py-2 text-base font-medium text-stone-800 rounded-md hover:bg-stone-100"
           >
-            Discover Matches
+            Find Your Matches
           </Link>
           <Link
             href="/how-it-works"
