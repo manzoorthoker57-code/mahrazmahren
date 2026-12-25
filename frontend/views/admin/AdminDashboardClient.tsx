@@ -23,7 +23,12 @@ import {
   Eye,
   IndianRupee,
 } from "lucide-react";
-import { UNLOCK_PAYMENT_STATUS_LABELS } from "@frontend/lib/payment-config";
+import {
+  PACKAGE_PURCHASE_STATUS_LABELS,
+  PAYMENT_METHOD_LABELS,
+  type PackagePurchaseStatusValue,
+  type PaymentMethodValue,
+} from "@frontend/lib/payment-config";
 
 interface AdminDashboardClientProps {
   metrics: {
@@ -34,14 +39,14 @@ interface AdminDashboardClientProps {
     suspendedUsers: number;
     pendingReports: number;
     activeSubscriptions: number;
-    pendingUnlockPaymentsCount?: number;
+    pendingPackagePaymentsCount?: number;
   };
   initialPendingApprovals: any[];
   initialUsers: any[];
   initialReports: any[];
   initialInquiries: any[];
   initialAuditLogs: any[];
-  initialUnlockPayments?: any[];
+  initialPackagePayments?: any[];
   plans: any[];
   adminRole: string;
 }
@@ -53,7 +58,7 @@ export function AdminDashboardClient({
   initialReports,
   initialInquiries,
   initialAuditLogs,
-  initialUnlockPayments = [],
+  initialPackagePayments = [],
   plans,
   adminRole,
 }: AdminDashboardClientProps) {
@@ -63,7 +68,7 @@ export function AdminDashboardClient({
   >("overview");
 
   const [pendingApprovals, setPendingApprovals] = useState(initialPendingApprovals);
-  const [unlockPayments, setUnlockPayments] = useState(initialUnlockPayments);
+  const [packagePayments, setPackagePayments] = useState(initialPackagePayments);
   const [users, setUsers] = useState(initialUsers);
   const [reports, setReports] = useState(initialReports);
   const [inquiries, setInquiries] = useState(initialInquiries);
@@ -75,7 +80,7 @@ export function AdminDashboardClient({
   const [paymentRejectionReason, setPaymentRejectionReason] = useState("");
   const [previewScreenshotPayment, setPreviewScreenshotPayment] = useState<any | null>(null);
 
-  const pendingUnlockPayments = unlockPayments.filter(
+  const pendingPackagePayments = packagePayments.filter(
     (p) => p.status === "PENDING_VERIFICATION"
   );
 
@@ -227,14 +232,14 @@ export function AdminDashboardClient({
     setLoadingAction(paymentId);
     try {
       const res = await apiClient.put<{ success: boolean; payment: any }>(
-        `/api/admin/unlock-payments/${paymentId}`,
+        `/api/admin/package-payments/${paymentId}`,
         {
           status,
           ...(status === "REJECTED" ? { rejectionReason: reason?.trim() || "" } : {}),
         }
       );
       if (res.ok && res.data?.payment) {
-        setUnlockPayments((prev) =>
+        setPackagePayments((prev) =>
           prev.map((p) => (p.id === paymentId ? { ...p, ...res.data!.payment } : p))
         );
         setRejectModalPayment(null);
@@ -259,7 +264,7 @@ export function AdminDashboardClient({
         {[
           { id: "overview", label: "Overview & Metrics" },
           { id: "approvals", label: `Approval Queue (${pendingApprovals.length})` },
-          { id: "payments", label: `Payment Verifications (${pendingUnlockPayments.length})` },
+          { id: "payments", label: `Payment Verifications (${pendingPackagePayments.length})` },
           { id: "users", label: `User Directory (${users.length})` },
           { id: "moderation", label: "Profile Moderation Desk" },
           { id: "reports", label: `Reports (${reports.length})` },
@@ -283,17 +288,17 @@ export function AdminDashboardClient({
       {/* OVERVIEW TAB */}
       {activeTab === "overview" && (
         <div className="space-y-8">
-          {pendingUnlockPayments.length > 0 && (
+          {pendingPackagePayments.length > 0 && (
             <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
               <div className="flex items-start gap-3">
                 <IndianRupee className="w-5 h-5 text-emerald-800 flex-shrink-0 mt-0.5" />
                 <div>
                   <p className="font-serif font-bold text-base text-emerald-950">
-                    {pendingUnlockPayments.length} Profile Unlock Payment
-                    {pendingUnlockPayments.length === 1 ? "" : "s"} Pending Verification
+                    {pendingPackagePayments.length} Package Credit Payment
+                    {pendingPackagePayments.length === 1 ? "" : "s"} Pending Verification
                   </p>
                   <p className="text-xs text-stone-600">
-                    Verify J&amp;K Bank ₹190 UTR references and uploaded payment screenshots before unlocking profiles.
+                    Verify PhonePe QR (IRFAN YOUSOUF) and J&amp;K Bank Transfer (Manzoor Yousuf) UTR receipts before crediting accounts.
                   </p>
                 </div>
               </div>
@@ -337,7 +342,7 @@ export function AdminDashboardClient({
                 Pending Payments
               </span>
               <p className="font-serif text-3xl font-bold text-emerald-800 mt-2">
-                {pendingUnlockPayments.length}
+                {pendingPackagePayments.length}
               </p>
             </div>
             <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
@@ -900,38 +905,38 @@ export function AdminDashboardClient({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-stone-100 pb-4">
             <div>
               <h3 className="font-serif font-bold text-xl text-emerald-950">
-                Profile Unlock Payment Verifications (₹190)
+                Profile Access Package Payment Verifications
               </h3>
               <p className="text-xs text-stone-500">
-                Verify bank transfer receipts before granting users full access to a matrimonial profile.
+                Verify PhonePe QR and Bank Transfer screenshots before allocating profile unlock credits.
               </p>
             </div>
             <div className="flex items-center gap-2">
               <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">
-                {pendingUnlockPayments.length} Pending
+                {pendingPackagePayments.length} Pending
               </span>
               <span className="px-3 py-1 rounded-full bg-stone-100 text-stone-700 text-xs font-bold">
-                {unlockPayments.length} Total
+                {packagePayments.length} Total
               </span>
             </div>
           </div>
 
-          {unlockPayments.length === 0 ? (
+          {packagePayments.length === 0 ? (
             <div className="py-12 text-center space-y-2">
               <CreditCard className="w-10 h-10 text-stone-300 mx-auto" />
-              <p className="font-serif font-bold text-emerald-950">No Payment Submissions Yet</p>
+              <p className="font-serif font-bold text-emerald-950">No Package Payments Submitted Yet</p>
               <p className="text-xs text-stone-500">
-                Submitted ₹190 profile unlock requests and screenshots will appear here for review.
+                Package credit purchases (₹89 / ₹499 / ₹799) submitted via PhonePe QR or Bank Transfer will appear here.
               </p>
             </div>
           ) : (
             <div className="space-y-4">
-              {unlockPayments.map((payment) => (
+              {packagePayments.map((payment) => (
                 <div
                   key={payment.id}
                   className="p-5 rounded-2xl border border-stone-200 bg-[#FAF7F0]/70 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
                 >
-                  <div className="space-y-2.5 flex-1">
+                  <div className="space-y-3 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
@@ -942,49 +947,72 @@ export function AdminDashboardClient({
                               : "bg-red-100 text-red-900 border border-red-300"
                         }`}
                       >
-                        {UNLOCK_PAYMENT_STATUS_LABELS[
-                          payment.status as keyof typeof UNLOCK_PAYMENT_STATUS_LABELS
+                        {PACKAGE_PURCHASE_STATUS_LABELS[
+                          payment.status as PackagePurchaseStatusValue
                         ] || payment.status}
                       </span>
                       <span className="px-2.5 py-0.5 rounded-full bg-emerald-950 text-amber-300 text-xs font-bold">
-                        ₹{payment.amount}
+                        {payment.packageName} &middot; ₹{payment.amount} &middot; {payment.creditsRequested} Credit
+                        {payment.creditsRequested === 1 ? "" : "s"}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-white border border-stone-300 text-emerald-950 text-xs font-bold">
+                        {PAYMENT_METHOD_LABELS[payment.paymentMethod as PaymentMethodValue] ||
+                          payment.paymentMethod}
                       </span>
                       <span className="text-xs text-stone-500">
                         Submitted: {new Date(payment.createdAt).toLocaleString()}
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1">
                       <div>
                         <p className="text-stone-500 uppercase tracking-wider text-[10px] font-bold">
-                          Paying User
+                          User Name &amp; Email
                         </p>
                         <p className="font-bold text-emerald-950 text-sm">
                           {payment.user?.fullName}
                         </p>
-                        <p className="text-stone-500">{payment.user?.email}</p>
+                        <p className="text-stone-500 break-all">{payment.user?.email}</p>
                       </div>
 
                       <div>
                         <p className="text-stone-500 uppercase tracking-wider text-[10px] font-bold">
-                          Profile Being Unlocked
+                          Package &amp; Credits
                         </p>
                         <p className="font-bold text-emerald-950 text-sm">
-                          {payment.targetProfile?.user?.fullName}
+                          {payment.packageName}
                         </p>
-                        <p className="text-stone-500">
-                          District: {payment.targetProfile?.district}
+                        <p className="text-stone-600">
+                          ₹{payment.amount} &middot;{" "}
+                          <strong>{payment.creditsRequested} Profile Credit{payment.creditsRequested === 1 ? "" : "s"}</strong>
                         </p>
                       </div>
 
                       <div>
                         <p className="text-stone-500 uppercase tracking-wider text-[10px] font-bold">
-                          UTR / Reference Number
+                          Payment Method &amp; Recipient
+                        </p>
+                        <p className="font-bold text-emerald-950 text-sm">
+                          {PAYMENT_METHOD_LABELS[payment.paymentMethod as PaymentMethodValue] ||
+                            payment.paymentMethod}
+                        </p>
+                        <p className="text-stone-600">
+                          Recipient: <strong>{payment.recipientName}</strong>
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-stone-500 uppercase tracking-wider text-[10px] font-bold">
+                          UTR / Transaction Reference
                         </p>
                         <p className="font-mono font-bold text-emerald-950 text-sm">
                           {payment.transactionReference}
                         </p>
-                        <p className="text-stone-500">J&amp;K Bank ({payment.accountNumber})</p>
+                        {payment.bankName && (
+                          <p className="text-stone-500">
+                            {payment.bankName} ({payment.accountNumber})
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -995,6 +1023,11 @@ export function AdminDashboardClient({
                           <strong>{payment.reviewedBy?.fullName || "Administrator"}</strong> on{" "}
                           {new Date(payment.reviewedAt).toLocaleString()}
                         </span>
+                        {payment.creditsAllocated && (
+                          <span className="text-emerald-800 font-bold">
+                            (+{payment.creditsRequested} credits allocated)
+                          </span>
+                        )}
                         {payment.rejectionReason && (
                           <span className="text-red-700 font-semibold">
                             — Reason: {payment.rejectionReason}
@@ -1023,7 +1056,7 @@ export function AdminDashboardClient({
                           className="px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <CheckCircle className="w-3.5 h-3.5" />
-                          Approve
+                          Approve Payment
                         </button>
                         <button
                           type="button"
@@ -1035,7 +1068,7 @@ export function AdminDashboardClient({
                           className="px-4 py-2 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <XCircle className="w-3.5 h-3.5" />
-                          Reject
+                          Reject Payment
                         </button>
                       </>
                     )}
@@ -1055,15 +1088,16 @@ export function AdminDashboardClient({
               Reject Payment — {rejectModalPayment.user?.fullName}
             </h3>
             <p className="text-xs text-stone-600">
-              Provide a clear reason so the user can submit corrected transaction details for UTR{" "}
-              <strong className="font-mono">{rejectModalPayment.transactionReference}</strong>.
+              Provide a clear reason so the user can submit corrected transaction details for{" "}
+              <strong>{rejectModalPayment.packageName}</strong> (UTR{" "}
+              <strong className="font-mono">{rejectModalPayment.transactionReference}</strong>).
             </p>
             <textarea
               rows={3}
               required
               value={paymentRejectionReason}
               onChange={(e) => setPaymentRejectionReason(e.target.value)}
-              placeholder="e.g. UTR not reflected in J&K Bank statement or screenshot cropped..."
+              placeholder="e.g. UTR not reflected or screenshot cropped..."
               className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-xs outline-hidden"
             />
             <div className="flex justify-end gap-2">
@@ -1108,12 +1142,14 @@ export function AdminDashboardClient({
                   Payment Receipt Screenshot
                 </h3>
                 <p className="text-xs text-stone-500">
-                  UTR:{" "}
+                  {previewScreenshotPayment.packageName} &middot; ₹{previewScreenshotPayment.amount} &middot;{" "}
+                  {PAYMENT_METHOD_LABELS[
+                    previewScreenshotPayment.paymentMethod as PaymentMethodValue
+                  ] || previewScreenshotPayment.paymentMethod}{" "}
+                  ({previewScreenshotPayment.recipientName}) &middot; UTR:{" "}
                   <span className="font-mono font-bold">
                     {previewScreenshotPayment.transactionReference}
-                  </span>{" "}
-                  &middot; ₹{previewScreenshotPayment.amount} by{" "}
-                  {previewScreenshotPayment.user?.fullName}
+                  </span>
                 </p>
               </div>
               <button

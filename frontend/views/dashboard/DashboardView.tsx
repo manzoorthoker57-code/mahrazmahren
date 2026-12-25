@@ -8,7 +8,17 @@ import {
   Bookmark,
   Edit,
   Crown,
+  Coins,
+  CreditCard,
+  Unlock,
+  FileImage,
 } from "lucide-react";
+import {
+  PACKAGE_PURCHASE_STATUS_LABELS,
+  PAYMENT_METHOD_LABELS,
+  type PackagePurchaseStatusValue,
+  type PaymentMethodValue,
+} from "@frontend/lib/payment-config";
 
 export interface DashboardViewProps {
   user: any;
@@ -17,6 +27,37 @@ export interface DashboardViewProps {
   mutualMatchesCount: number;
   shortlistsCount: number;
   unreadMessagesCount: number;
+  creditSummary?: {
+    availableCredits: number;
+    totalCreditsPurchased: number;
+    profilesUnlockedCount: number;
+  };
+  unlockedProfiles?: Array<{
+    id: string;
+    createdAt: string | Date;
+    targetProfile: {
+      id: string;
+      district: string;
+      user: {
+        id: string;
+        fullName: string;
+      };
+    };
+  }>;
+  packagePaymentHistory?: Array<{
+    id: string;
+    packageSlug: string;
+    packageName: string;
+    amount: number;
+    creditsRequested: number;
+    paymentMethod: PaymentMethodValue;
+    recipientName: string;
+    transactionReference: string;
+    screenshotUrl: string;
+    status: PackagePurchaseStatusValue;
+    rejectionReason: string | null;
+    createdAt: string | Date;
+  }>;
   recentReceivedInterests: any[];
 }
 
@@ -27,6 +68,13 @@ export function DashboardView({
   mutualMatchesCount,
   shortlistsCount,
   unreadMessagesCount,
+  creditSummary = {
+    availableCredits: user?.profileCreditsAvailable ?? 0,
+    totalCreditsPurchased: user?.profileCreditsPurchased ?? 0,
+    profilesUnlockedCount: 0,
+  },
+  unlockedProfiles = [],
+  packagePaymentHistory = [],
   recentReceivedInterests,
 }: DashboardViewProps) {
   const profile = user.profile;
@@ -249,8 +297,55 @@ export function DashboardView({
           )}
         </div>
 
-        {/* Right Column: Membership & Status */}
+        {/* Right Column: Profile Access Credits, Membership & Controls */}
         <div className="lg:col-span-5 space-y-6">
+          {/* Profile Credits Wallet Card */}
+          <div className="bg-gradient-to-br from-[#0A2A1E] via-[#0F382A] to-[#144634] text-white p-6 rounded-3xl border border-amber-400/35 shadow-lg space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-emerald-800/80">
+              <span className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                <Coins className="w-4 h-4" />
+                Profile Access Credits
+              </span>
+              <span className="px-3 py-1 rounded-full bg-amber-400 text-emerald-950 text-xs font-extrabold">
+                {`Available Credits: ${creditSummary.availableCredits} / ${creditSummary.totalCreditsPurchased}`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="p-3 rounded-2xl bg-emerald-950/70 border border-emerald-800">
+                <span className="text-[10px] uppercase tracking-wider text-stone-300 block">
+                  Available Profile Credits
+                </span>
+                <p className="font-serif text-2xl font-bold text-amber-300 mt-1">
+                  {creditSummary.availableCredits}
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl bg-emerald-950/70 border border-emerald-800">
+                <span className="text-[10px] uppercase tracking-wider text-stone-300 block">
+                  Total Credits Purchased
+                </span>
+                <p className="font-serif text-2xl font-bold text-white mt-1">
+                  {creditSummary.totalCreditsPurchased}
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl bg-emerald-950/70 border border-emerald-800">
+                <span className="text-[10px] uppercase tracking-wider text-stone-300 block">
+                  Profiles Unlocked
+                </span>
+                <p className="font-serif text-2xl font-bold text-emerald-300 mt-1">
+                  {creditSummary.profilesUnlockedCount}
+                </p>
+              </div>
+            </div>
+
+            <Link
+              href="/dashboard/credits"
+              className="block w-full py-3 text-center text-xs font-bold text-emerald-950 bg-amber-400 hover:bg-amber-300 rounded-xl transition-colors shadow-sm"
+            >
+              Purchase More Credits
+            </Link>
+          </div>
+
           <div className="bg-white p-6 rounded-3xl border border-stone-200 shadow-xs space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
@@ -272,6 +367,104 @@ export function DashboardView({
             >
               Upgrade Membership
             </Link>
+          </div>
+
+          {/* Permanently Unlocked Profiles & Payment History */}
+          {unlockedProfiles.length > 0 && (
+            <div className="bg-white p-6 rounded-3xl border border-stone-200 shadow-xs space-y-3">
+              <h4 className="font-serif font-bold text-sm text-emerald-950 flex items-center gap-2">
+                <Unlock className="w-4 h-4 text-emerald-800" />
+                Unlocked Profiles ({creditSummary.profilesUnlockedCount})
+              </h4>
+              <div className="space-y-2">
+                {unlockedProfiles.map((u) => (
+                  <Link
+                    key={u.id}
+                    href={`/profiles/${u.targetProfile.id}`}
+                    className="flex items-center justify-between p-2.5 rounded-xl bg-[#FDFBF7] border border-stone-200 text-xs hover:border-amber-400 transition-colors"
+                  >
+                    <div>
+                      <p className="font-bold text-emerald-950">
+                        {u.targetProfile.user.fullName}
+                      </p>
+                      <p className="text-[11px] text-stone-500">
+                        {u.targetProfile.district}
+                      </p>
+                    </div>
+                    <span className="font-bold text-emerald-800">View Full Profile →</span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Payment History */}
+          <div className="bg-white p-6 rounded-3xl border border-stone-200 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <h4 className="font-serif font-bold text-sm text-emerald-950 flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-amber-700" />
+                Payment History
+              </h4>
+              <Link
+                href="/dashboard/credits"
+                className="text-[11px] font-bold text-emerald-900 hover:underline"
+              >
+                Buy Credits →
+              </Link>
+            </div>
+            {packagePaymentHistory.length === 0 ? (
+              <p className="text-xs text-stone-500">
+                No package purchases submitted yet. Credits never expire once approved.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {packagePaymentHistory.slice(0, 5).map((p) => (
+                  <div
+                    key={p.id}
+                    className="p-3 rounded-xl bg-[#FDFBF7] border border-stone-200 text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-emerald-950">
+                        {p.packageName} &middot; ₹{p.amount} ({p.creditsRequested} Credits)
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          p.status === "APPROVED"
+                            ? "bg-emerald-100 text-emerald-900"
+                            : p.status === "REJECTED"
+                              ? "bg-red-100 text-red-900"
+                              : "bg-amber-100 text-amber-900"
+                        }`}
+                      >
+                        {PACKAGE_PURCHASE_STATUS_LABELS[p.status]}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-600">
+                      {PAYMENT_METHOD_LABELS[p.paymentMethod]} ({p.recipientName}) &middot; UTR:{" "}
+                      <span className="font-mono font-bold">{p.transactionReference}</span>
+                    </p>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <a
+                        href={p.screenshotUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-emerald-900 font-semibold hover:underline"
+                      >
+                        <FileImage className="w-3 h-3" /> Receipt
+                      </a>
+                      {p.status === "REJECTED" && (
+                        <Link
+                          href={`/dashboard/credits?resubmit=${p.id}`}
+                          className="font-bold text-red-700 hover:underline"
+                        >
+                          Resubmit →
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Quick Account Controls */}

@@ -16,5 +16,11 @@ export default async function ShortlistPage() {
     redirect("/login");
   }
 
-  return <ShortlistView currentUserId={data.currentUserId} items={data.items} />;
+  return (
+    <ShortlistView
+      currentUserId={data.currentUserId}
+      availableCredits={data.availableCredits}
+      items={data.items}
+    />
+  );
 }

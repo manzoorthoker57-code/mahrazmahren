@@ -24,6 +24,9 @@ export default async function DashboardPage() {
       mutualMatchesCount={data.mutualMatchesCount}
       shortlistsCount={data.shortlistsCount}
       unreadMessagesCount={data.unreadMessagesCount}
+      creditSummary={data.creditSummary}
+      unlockedProfiles={data.unlockedProfiles}
+      packagePaymentHistory={data.packagePaymentHistory}
       recentReceivedInterests={data.recentReceivedInterests}
     />
   );

@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { Bookmark } from "lucide-react";
 import { ProfileCard } from "@frontend/components/discovery/ProfileCard";
-import type { UnlockPaymentStatusValue } from "@frontend/lib/payment-config";
 
 export function ShortlistView({
   currentUserId,
+  availableCredits = 0,
   items,
 }: {
   currentUserId: string;
+  availableCredits?: number;
   items: Array<{
     id: string;
     profile: {
@@ -19,7 +20,7 @@ export function ShortlistView({
         fullName: string;
       };
     };
-    unlockStatus?: UnlockPaymentStatusValue;
+    isUnlocked?: boolean;
   }>;
 }) {
   return (
@@ -57,7 +58,8 @@ export function ShortlistView({
               key={item.id}
               profile={item.profile}
               currentUserId={currentUserId}
-              unlockStatus={item.unlockStatus}
+              isUnlocked={item.isUnlocked}
+              availableCredits={availableCredits}
               initialShortlisted={true}
             />
           ))}

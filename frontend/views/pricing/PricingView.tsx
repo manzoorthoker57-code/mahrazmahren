@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Check, Info } from "lucide-react";
+import { Check, Coins, Info } from "lucide-react";
+import { PROFILE_ACCESS_PACKAGES } from "@frontend/lib/payment-config";
 
 export function PricingView({ isSignedIn, plans }: { isSignedIn: boolean; plans: any[] }) {
   return (
@@ -10,11 +11,97 @@ export function PricingView({ isSignedIn, plans }: { isSignedIn: boolean; plans:
           Transparent & Honorable
         </span>
         <h1 className="font-serif text-4xl sm:text-5xl font-bold text-emerald-950">
-          Membership Plans
+          Profile Access Packages &amp; Plans
         </h1>
         <p className="text-stone-600 max-w-2xl mx-auto text-base">
-          Choose a membership level that suits your family’s requirements. All plans honor strict verification and privacy standards.
+          Choose a profile access package with permanent non-expiring credits or a community membership tier.
         </p>
+      </div>
+
+      {/* Profile Access Packages Section */}
+      <section className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-emerald-950 flex items-center gap-2">
+              <Coins className="w-6 h-6 text-amber-700" />
+              Profile Access Packages
+            </h2>
+            <p className="text-xs sm:text-sm text-stone-600 mt-1">
+              1 credit unlocks 1 full profile permanently. Credits never expire. Pay via PhonePe QR or Bank Transfer.
+            </p>
+          </div>
+          <Link
+            href={isSignedIn ? "/dashboard/credits" : "/register"}
+            className="text-xs font-bold text-emerald-900 hover:text-amber-700 underline"
+          >
+            {isSignedIn ? "Purchase More Credits →" : "Register for Free →"}
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {PROFILE_ACCESS_PACKAGES.map((pkg) => {
+            const highlight = pkg.badge === "POPULAR PLAN";
+            return (
+              <div
+                key={pkg.slug}
+                className={`rounded-3xl p-7 border relative flex flex-col justify-between ${
+                  highlight
+                    ? "bg-[#0A2A1E] text-white border-amber-400 shadow-xl"
+                    : "bg-white text-emerald-950 border-stone-200 shadow-sm"
+                }`}
+              >
+                {pkg.badge && (
+                  <span
+                    className={`absolute -top-3 right-6 px-3 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider shadow-sm ${
+                      highlight
+                        ? "bg-amber-400 text-emerald-950"
+                        : "bg-emerald-800 text-amber-200"
+                    }`}
+                  >
+                    {pkg.badge}
+                  </span>
+                )}
+                <div>
+                  <h3 className="font-serif text-2xl font-bold">{pkg.name}</h3>
+                  <p className="text-2xl sm:text-3xl font-serif font-extrabold mt-3">
+                    {`₹${pkg.priceInr} – ${pkg.credits} Profile${pkg.credits === 1 ? "" : "s"}`}
+                  </p>
+                  <p
+                    className={`text-xs font-bold mt-1 ${
+                      highlight ? "text-amber-300" : "text-amber-800"
+                    }`}
+                  >
+                    {pkg.costPerProfileLabel}
+                  </p>
+                  <p
+                    className={`text-xs mt-3 leading-relaxed ${
+                      highlight ? "text-stone-200" : "text-stone-600"
+                    }`}
+                  >
+                    {pkg.tagline}
+                  </p>
+                </div>
+
+                <Link
+                  href={isSignedIn ? `/dashboard/credits?package=${pkg.slug}` : `/register?package=${pkg.slug}`}
+                  className={`mt-6 py-3 px-4 rounded-xl text-center text-xs font-bold block transition-colors ${
+                    highlight
+                      ? "bg-amber-400 hover:bg-amber-300 text-emerald-950"
+                      : "bg-emerald-900 hover:bg-emerald-950 text-white"
+                  }`}
+                >
+                  {isSignedIn ? "Purchase Credits" : "Register for Free"}
+                </Link>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <div className="pt-4 border-t border-stone-200">
+        <h2 className="font-serif text-2xl font-bold text-emerald-950 mb-6">
+          Community Membership Tiers
+        </h2>
       </div>
 
       {/* Plan Cards */}

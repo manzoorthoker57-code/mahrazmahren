@@ -18,14 +18,14 @@ export async function getAdminPageData() {
     suspendedUsers,
     pendingReports,
     activeSubscriptions,
-    pendingUnlockPaymentsCount,
+    pendingPackagePaymentsCount,
     pendingApprovals,
     usersList,
     reportsList,
     inquiriesList,
     auditLogsList,
     plansList,
-    unlockPaymentsList,
+    packagePaymentsList,
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { status: "PENDING_APPROVAL" } }),
@@ -36,7 +36,7 @@ export async function getAdminPageData() {
     prisma.user.count({ where: { status: "SUSPENDED" } }),
     prisma.report.count({ where: { status: "PENDING" } }),
     prisma.userSubscription.count({ where: { status: "ACTIVE" } }),
-    prisma.profileUnlockPayment.count({ where: { status: "PENDING_VERIFICATION" } }),
+    prisma.packagePurchasePayment.count({ where: { status: "PENDING_VERIFICATION" } }),
     prisma.user.findMany({
       where: { status: "PENDING_APPROVAL" },
       select: {
@@ -99,22 +99,27 @@ export async function getAdminPageData() {
     prisma.subscriptionPlan.findMany({
       orderBy: { price: "asc" },
     }),
-    prisma.profileUnlockPayment.findMany({
+    prisma.packagePurchasePayment.findMany({
       orderBy: { createdAt: "desc" },
       select: {
         id: true,
         userId: true,
         targetProfileId: true,
+        packageSlug: true,
+        packageName: true,
         amount: true,
         currency: true,
+        creditsRequested: true,
+        paymentMethod: true,
+        recipientName: true,
         bankName: true,
-        accountHolderName: true,
         accountNumber: true,
         ifscCode: true,
         transactionReference: true,
         screenshotMimeType: true,
         screenshotFileName: true,
         status: true,
+        creditsAllocated: true,
         rejectionReason: true,
         adminNotes: true,
         reviewedById: true,
@@ -126,18 +131,8 @@ export async function getAdminPageData() {
             id: true,
             fullName: true,
             email: true,
-          },
-        },
-        targetProfile: {
-          select: {
-            id: true,
-            district: true,
-            user: {
-              select: {
-                id: true,
-                fullName: true,
-              },
-            },
+            profileCreditsAvailable: true,
+            profileCreditsPurchased: true,
           },
         },
         reviewedBy: {
@@ -161,7 +156,7 @@ export async function getAdminPageData() {
       suspendedUsers,
       pendingReports,
       activeSubscriptions,
-      pendingUnlockPaymentsCount,
+      pendingPackagePaymentsCount,
     },
     pendingApprovals,
     usersList,
@@ -169,9 +164,9 @@ export async function getAdminPageData() {
     inquiriesList,
     auditLogsList,
     plansList,
-    unlockPaymentsList: unlockPaymentsList.map((p) => ({
+    packagePaymentsList: packagePaymentsList.map((p) => ({
       ...p,
-      screenshotUrl: `/api/payments/profile-unlock/${p.id}/screenshot`,
+      screenshotUrl: `/api/payments/package-purchase/${p.id}/screenshot`,
     })),
   };
 }

@@ -22,6 +22,13 @@ export const metadata = {
 
 export default async function DiscoverPage({ searchParams }: DiscoverPageProps) {
   const params = await searchParams;
-  const { currentUserId, items } = await getDiscoverPageData(params);
-  return <DiscoverView currentUserId={currentUserId} items={items} params={params} />;
+  const { currentUserId, creditSummary, items } = await getDiscoverPageData(params);
+  return (
+    <DiscoverView
+      currentUserId={currentUserId}
+      creditSummary={creditSummary}
+      items={items}
+      params={params}
+    />
+  );
 }

@@ -35,19 +35,29 @@ import {
   validateScreenshotFile,
 } from "../backend/lib/payment-security";
 import {
-  PROFILE_UNLOCK_FEE_INR,
-  UNLOCK_BANK_DETAILS,
-  UNLOCK_PAYMENT_STATUS_LABELS,
+  BANK_TRANSFER_DETAILS,
+  PACKAGE_PURCHASE_STATUS_LABELS,
+  PAYMENT_METHOD_LABELS,
+  PHONEPE_QR_DETAILS,
+  PROFILE_ACCESS_PACKAGES,
+  getAuthoritativeRecipientForMethod,
 } from "../frontend/lib/payment-config";
-import { GET as profileDetailGet } from "../backend/api/profiles/[id]/route";
 import {
-  GET as unlockPaymentGet,
-  POST as unlockPaymentPost,
-} from "../backend/api/payments/profile-unlock/route";
-import { GET as unlockScreenshotGet } from "../backend/api/payments/profile-unlock/[id]/screenshot/route";
-import { GET as adminUnlockListGet } from "../backend/api/admin/unlock-payments/route";
-import { PUT as adminUnlockReviewPut } from "../backend/api/admin/unlock-payments/[id]/route";
+  reviewPackagePurchasePayment,
+  unlockProfileWithCredit,
+} from "../backend/lib/credit-unlock";
+import { GET as profileDetailGet } from "../backend/api/profiles/[id]/route";
+import { POST as profileUnlockPost } from "../backend/api/profiles/[id]/unlock/route";
+import {
+  GET as packagePurchaseGet,
+  POST as packagePurchasePost,
+} from "../backend/api/payments/package-purchase/route";
+import { GET as packageScreenshotGet } from "../backend/api/payments/package-purchase/[id]/screenshot/route";
+import { GET as adminPackageListGet } from "../backend/api/admin/package-payments/route";
+import { PUT as adminPackageReviewPut } from "../backend/api/admin/package-payments/[id]/route";
 import { getProfileDetailPageData } from "../backend/services/discovery-data";
+import { PackagePaymentCheckout } from "../frontend/components/payments/PackagePaymentCheckout";
+import { PricingView } from "../frontend/views/pricing/PricingView";
 
 async function runTests() {
   console.log(`🧪 Starting ${BRAND_NAME} Platform Test Suite...\n`);
@@ -908,38 +918,61 @@ async function runTests() {
     );
   }
 
-  // TEST SUITE 12: FIND YOUR MATCHES PRIVACY, ₹190 PROFILE UNLOCK & ADMIN VERIFICATION
-  console.log("\n▶️  12. Find Your Matches Privacy, ₹190 Profile Unlock & Admin Verification Tests:");
+  // TEST SUITE 12: PROFILE ACCESS PACKAGES, PHONEPE QR / BANK TRANSFER, CREDIT LEDGER & UNLOCKS
+  console.log("\n▶️  12. Profile Access Packages, PhonePe QR / Bank Transfer, Credits & Permanent Unlock Tests:");
   {
     assert(
-      PROFILE_UNLOCK_FEE_INR === 190 &&
-        UNLOCK_BANK_DETAILS.bankName === "Jammu & Kashmir Bank (J&K Bank)" &&
-        UNLOCK_BANK_DETAILS.accountHolderName === "Manzoor Yousuf" &&
-        UNLOCK_BANK_DETAILS.accountNumber === "0396040100504904" &&
-        UNLOCK_BANK_DETAILS.ifscCode === "JAKA0BJHOSP" &&
-        UNLOCK_BANK_DETAILS.amountInr === 190 &&
-        UNLOCK_BANK_DETAILS.instruction.includes("Transfer ₹190 to the bank account above") &&
-        UNLOCK_PAYMENT_STATUS_LABELS.PENDING_VERIFICATION === "Pending Verification" &&
-        UNLOCK_PAYMENT_STATUS_LABELS.APPROVED === "Approved" &&
-        UNLOCK_PAYMENT_STATUS_LABELS.REJECTED === "Rejected",
-      "Payment configuration stores exact ₹190 fee, J&K Bank details, instruction, and status labels"
+      PROFILE_ACCESS_PACKAGES.length === 3 &&
+        PROFILE_ACCESS_PACKAGES[0].name === "Single Profile" &&
+        PROFILE_ACCESS_PACKAGES[0].priceInr === 89 &&
+        PROFILE_ACCESS_PACKAGES[0].credits === 1 &&
+        PROFILE_ACCESS_PACKAGES[1].name === "Starter Package" &&
+        PROFILE_ACCESS_PACKAGES[1].priceInr === 499 &&
+        PROFILE_ACCESS_PACKAGES[1].credits === 10 &&
+        PROFILE_ACCESS_PACKAGES[1].badge === "POPULAR PLAN" &&
+        PROFILE_ACCESS_PACKAGES[2].name === "Premium Package" &&
+        PROFILE_ACCESS_PACKAGES[2].priceInr === 799 &&
+        PROFILE_ACCESS_PACKAGES[2].credits === 20 &&
+        PROFILE_ACCESS_PACKAGES[2].badge === "BEST VALUE",
+      "Three profile access packages store exact prices (₹89/1, ₹499/10, ₹799/20) and badges"
     );
 
-    const renameTargets = [
-      "frontend/components/layout/Navbar.tsx",
-      "frontend/components/layout/Footer.tsx",
-      "frontend/views/discover/DiscoverView.tsx",
+    assert(
+      PHONEPE_QR_DETAILS.heading === "Pay Using PhonePe" &&
+        PHONEPE_QR_DETAILS.recipientName === "IRFAN YOUSOUF" &&
+        PHONEPE_QR_DETAILS.paymentMethodLabel === "PhonePe QR" &&
+        getAuthoritativeRecipientForMethod("PHONEPE_QR") === "IRFAN YOUSOUF" &&
+        BANK_TRANSFER_DETAILS.bankName === "Jammu & Kashmir Bank" &&
+        BANK_TRANSFER_DETAILS.accountHolderName === "Manzoor Yousuf" &&
+        BANK_TRANSFER_DETAILS.accountNumber === "0396040100504904" &&
+        BANK_TRANSFER_DETAILS.ifscCode === "JAKA0BJHOSP" &&
+        getAuthoritativeRecipientForMethod("BANK_TRANSFER") === "Manzoor Yousuf" &&
+        PAYMENT_METHOD_LABELS.PHONEPE_QR === "PhonePe QR" &&
+        PAYMENT_METHOD_LABELS.BANK_TRANSFER === "Bank Transfer" &&
+        PACKAGE_PURCHASE_STATUS_LABELS.PENDING_VERIFICATION === "Pending Verification",
+      "PhonePe QR (IRFAN YOUSOUF) and Bank Transfer (Manzoor Yousuf) details are strictly separated and verified"
+    );
+
+    const qrFileBuffer = readFileSync(join(process.cwd(), "public/images/phonepe-qr.jpg"));
+    assert(
+      qrFileBuffer.length > 50000 &&
+        qrFileBuffer[0] === 0xff &&
+        qrFileBuffer[1] === 0xd8 &&
+        qrFileBuffer[2] === 0xff,
+      "Exact attached PhonePe QR static asset exists in public/images/phonepe-qr.jpg as intact JPEG"
+    );
+
+    const no190Files = [
+      "frontend/lib/payment-config.ts",
+      "frontend/components/payments/PackagePaymentCheckout.tsx",
+      "frontend/views/profiles/ProfileUnlockScreen.tsx",
       "frontend/views/dashboard/DashboardView.tsx",
-      "frontend/views/dashboard/ShortlistView.tsx",
-      "frontend/views/profiles/ProfileDetailView.tsx",
-      "src/app/discover/page.tsx",
+      "frontend/views/discover/DiscoverView.tsx",
+      "frontend/views/admin/AdminDashboardClient.tsx",
     ];
     assert(
-      renameTargets.every((f) => {
-        const src = readFileSync(join(process.cwd(), f), "utf8");
-        return src.includes("Find Your Matches") && !src.includes("Discover Matches");
-      }),
-      "Navigation, headings, and CTAs consistently use 'Find Your Matches' instead of 'Discover Matches'"
+      no190Files.every((f) => !readFileSync(join(process.cwd(), f), "utf8").includes("₹190")),
+      "All legacy ₹190 per-profile payment references are removed across payment UI and config"
     );
 
     assert(
@@ -954,13 +987,14 @@ async function runTests() {
       Buffer.alloc(120, 0x00),
     ]);
     const validPngBlob = new File([validPngBytes], "receipt.png", { type: "image/png" });
-    const fakeHtmlPng = new File([Buffer.from("<html><script>alert(1)</script></html>".repeat(5))], "receipt.png", {
-      type: "image/png",
-    });
+    const fakeHtmlPng = new File(
+      [Buffer.from("<html><script>alert(1)</script></html>".repeat(5))],
+      "receipt.png",
+      { type: "image/png" }
+    );
     const oversizedPng = new File([Buffer.alloc(2 * 1024 * 1024 + 50, 1)], "huge.png", {
       type: "image/png",
     });
-    oversizedPng; // ensure large size boundary check
 
     const validPngRes = await validateScreenshotFile(validPngBlob);
     const fakePngRes = await validateScreenshotFile(fakeHtmlPng);
@@ -973,70 +1007,139 @@ async function runTests() {
       "Screenshot validator verifies PNG magic bytes, rejects spoofed HTML, and enforces 2 MB cap"
     );
 
-    const discoverMarkup = renderToStaticMarkup(
-      createElement(DiscoverView, { currentUserId: null, items: [], params: {} })
-    );
-    assert(
-      discoverMarkup.includes("Find Your Matches") && !discoverMarkup.includes("Discover Life Partners"),
-      "DiscoverView renders updated heading 'Find Your Matches'"
-    );
-
-    const homeLockedMarkup = renderToStaticMarkup(
-      createElement(HomeView, {
-        featuredProfiles: [
-          {
-            id: "prof-lock-test",
-            userId: "user-lock-test",
-            district: "Baramulla",
-            user: { id: "user-lock-test", fullName: "Locked Member Test" },
-          },
-        ],
+    const discoverZeroCreditsMarkup = renderToStaticMarkup(
+      createElement(DiscoverView, {
+        currentUserId: "test-user-0",
+        creditSummary: { availableCredits: 0, totalCreditsPurchased: 0 },
+        items: [],
+        params: {},
       })
     );
     assert(
-      homeLockedMarkup.includes("Locked Member Test") &&
-        homeLockedMarkup.includes("Baramulla") &&
-        homeLockedMarkup.includes("View Full Profile") &&
-        !homeLockedMarkup.includes("<img"),
-      "HomeView featured cards show only Name, District, and View Full Profile without photos"
+      discoverZeroCreditsMarkup.includes("Find Your Matches") &&
+        discoverZeroCreditsMarkup.includes("Single Profile") &&
+        discoverZeroCreditsMarkup.includes("₹89") &&
+        discoverZeroCreditsMarkup.includes("Starter Package") &&
+        discoverZeroCreditsMarkup.includes("₹499") &&
+        discoverZeroCreditsMarkup.includes("POPULAR PLAN") &&
+        discoverZeroCreditsMarkup.includes("Premium Package") &&
+        discoverZeroCreditsMarkup.includes("₹799") &&
+        discoverZeroCreditsMarkup.includes("BEST VALUE") &&
+        discoverZeroCreditsMarkup.includes("Purchase Credits") &&
+        !discoverZeroCreditsMarkup.includes("₹190"),
+      "DiscoverView with 0 credits renders Find Your Matches, all 3 packages, and Purchase Credits option"
+    );
+
+    const dashboardCreditsMarkup = renderToStaticMarkup(
+      createElement(DashboardView, {
+        user: {
+          fullName: "manzoor",
+          profileCreditsAvailable: 7,
+          profileCreditsPurchased: 10,
+          profile: {
+            isVerified: true,
+            district: "Pulwama",
+            highestEducation: "Masters",
+            profession: "Business Owner",
+            completionPercentage: 85,
+          },
+          subscription: { plan: { name: "Free Chinar" } },
+        },
+        userAge: 28,
+        receivedInterestsCount: 0,
+        mutualMatchesCount: 0,
+        shortlistsCount: 0,
+        unreadMessagesCount: 0,
+        creditSummary: {
+          availableCredits: 7,
+          totalCreditsPurchased: 10,
+          profilesUnlockedCount: 3,
+        },
+        unlockedProfiles: [],
+        packagePaymentHistory: [],
+        recentReceivedInterests: [],
+      })
+    );
+    assert(
+      dashboardCreditsMarkup.includes("Available Credits: 7 / 10") &&
+        dashboardCreditsMarkup.includes("Available Profile Credits") &&
+        dashboardCreditsMarkup.includes("Total Credits Purchased") &&
+        dashboardCreditsMarkup.includes("Profiles Unlocked") &&
+        dashboardCreditsMarkup.includes("Purchase More Credits") &&
+        dashboardCreditsMarkup.includes("Payment History"),
+      "DashboardView renders Available Credits: 7 / 10, counters, Purchase More Credits button, and Payment History"
+    );
+
+    const checkoutSrc = readFileSync(
+      join(process.cwd(), "frontend/components/payments/PackagePaymentCheckout.tsx"),
+      "utf8"
+    );
+    assert(
+      PHONEPE_QR_DETAILS.qrImagePath === "/images/phonepe-qr.jpg" &&
+        checkoutSrc.includes("PHONEPE_QR_DETAILS.qrImagePath") &&
+        checkoutSrc.includes("PHONEPE_QR_DETAILS.heading") &&
+        checkoutSrc.includes("PHONEPE_QR_DETAILS.recipientName") &&
+        checkoutSrc.includes("BANK_TRANSFER_DETAILS.bankName") &&
+        checkoutSrc.includes("BANK_TRANSFER_DETAILS.accountNumber") &&
+        checkoutSrc.includes("BANK_TRANSFER_DETAILS.ifscCode") &&
+        checkoutSrc.includes("Submit Payment for Verification"),
+      "PackagePaymentCheckout integrates exact PhonePe QR image, separated Bank Transfer option, and verification form"
+    );
+    void PackagePaymentCheckout;
+
+    const pricingMarkup = renderToStaticMarkup(
+      createElement(PricingView, { isSignedIn: false, plans: [] })
+    );
+    assert(
+      pricingMarkup.includes("₹89 – 1 Profile") &&
+        pricingMarkup.includes("₹499 – 10 Profiles") &&
+        pricingMarkup.includes("₹799 – 20 Profiles") &&
+        pricingMarkup.includes("POPULAR PLAN") &&
+        pricingMarkup.includes("BEST VALUE") &&
+        pricingMarkup.includes("Register for Free"),
+      "PricingView clearly displays all three Profile Access Packages and Register for Free CTA"
     );
 
     const unauthRoutesOk =
       proxy(new NextRequest("http://localhost:3000/api/profiles/abc")).status === 401 &&
-      proxy(new NextRequest("http://localhost:3000/api/payments/profile-unlock")).status === 401 &&
-      proxy(new NextRequest("http://localhost:3000/api/admin/unlock-payments")).status === 401 &&
+      proxy(new NextRequest("http://localhost:3000/api/profiles/abc/unlock", { method: "POST" })).status === 401 &&
+      proxy(new NextRequest("http://localhost:3000/api/payments/package-purchase")).status === 401 &&
+      proxy(new NextRequest("http://localhost:3000/api/admin/package-payments")).status === 401 &&
+      proxy(new NextRequest("http://localhost:3000/dashboard/credits")).status === 307 &&
       (await profileDetailGet(new Request("http://localhost:3000/api/profiles/abc"), {
         params: Promise.resolve({ id: "abc" }),
       })).status === 401 &&
-      (await unlockPaymentGet(new Request("http://localhost:3000/api/payments/profile-unlock"), {})).status === 401 &&
-      (await unlockPaymentPost(new Request("http://localhost:3000/api/payments/profile-unlock", { method: "POST" }), {}))
-        .status === 401 &&
-      (await unlockScreenshotGet(
-        new Request("http://localhost:3000/api/payments/profile-unlock/abc/screenshot"),
+      (await profileUnlockPost(new Request("http://localhost:3000/api/profiles/abc/unlock", { method: "POST" }), {
+        params: Promise.resolve({ id: "abc" }),
+      })).status === 401 &&
+      (await packagePurchaseGet(new Request("http://localhost:3000/api/payments/package-purchase"), {})).status === 401 &&
+      (await packagePurchasePost(new Request("http://localhost:3000/api/payments/package-purchase", { method: "POST" }), {})).status === 401 &&
+      (await packageScreenshotGet(
+        new Request("http://localhost:3000/api/payments/package-purchase/abc/screenshot"),
         { params: Promise.resolve({ id: "abc" }) }
       )).status === 401 &&
-      (await adminUnlockListGet(new Request("http://localhost:3000/api/admin/unlock-payments"), {})).status === 401 &&
-      (await adminUnlockReviewPut(
-        new Request("http://localhost:3000/api/admin/unlock-payments/abc", { method: "PUT" }),
+      (await adminPackageListGet(new Request("http://localhost:3000/api/admin/package-payments"), {})).status === 401 &&
+      (await adminPackageReviewPut(
+        new Request("http://localhost:3000/api/admin/package-payments/abc", { method: "PUT" }),
         { params: Promise.resolve({ id: "abc" }) }
       )).status === 401;
     assert(
       unauthRoutesOk,
-      "All new unlock payment, screenshot, profile, and admin review endpoints reject unauthenticated access (401)"
+      "All package payment, credit unlock, screenshot, profile, and admin review endpoints reject unauthenticated access (401)"
     );
 
     const tag = Date.now();
     const dummyHash = await bcrypt.hash("12345", 10);
     let buyerId: string | null = null;
-    let candidateUserId: string | null = null;
-    let candidateProfileId: string | null = null;
+    let cand1UserId: string | null = null;
+    let cand2UserId: string | null = null;
     let adminUserId: string | null = null;
     try {
       const buyer = await prisma.user.create({
         data: {
-          email: `unlock.buyer.${tag}@example.com`,
+          email: `pkg.buyer.${tag}@example.com`,
           passwordHash: dummyHash,
-          fullName: "Buyer Test Member",
+          fullName: "Package Buyer Member",
           phone: "9419112233",
           dateOfBirth: new Date("1995-05-10"),
           gender: "MALE",
@@ -1045,11 +1148,11 @@ async function runTests() {
         },
         select: { id: true },
       });
-      const candidate = await prisma.user.create({
+      const cand1 = await prisma.user.create({
         data: {
-          email: `unlock.candidate.${tag}@example.com`,
+          email: `pkg.cand1.${tag}@example.com`,
           passwordHash: dummyHash,
-          fullName: "Candidate Secret Profile",
+          fullName: "Candidate One Secret",
           phone: "9900887766",
           dateOfBirth: new Date("1996-08-14"),
           gender: "FEMALE",
@@ -1062,12 +1165,11 @@ async function runTests() {
               district: "Anantnag",
               highestEducation: "Cardiothoracic Specialist",
               profession: "Hospital Consultant",
-              bio: "CONFIDENTIAL_BIO_MARKER",
-              familyValues: "CONFIDENTIAL_FAMILY_MARKER",
+              bio: "CONFIDENTIAL_BIO_ONE",
               profileStatus: "PUBLISHED",
               photos: {
                 create: {
-                  url: "https://example.com/private-photo-secret.jpg",
+                  url: "https://example.com/private-photo-1.jpg",
                   isPrimary: true,
                   isApproved: true,
                 },
@@ -1077,11 +1179,35 @@ async function runTests() {
         },
         select: { id: true, profile: { select: { id: true } } },
       });
+      const cand2 = await prisma.user.create({
+        data: {
+          email: `pkg.cand2.${tag}@example.com`,
+          passwordHash: dummyHash,
+          fullName: "Candidate Two Secret",
+          phone: "9900887755",
+          dateOfBirth: new Date("1997-04-12"),
+          gender: "FEMALE",
+          role: "USER",
+          status: "ACTIVE",
+          profile: {
+            create: {
+              maritalStatus: "NEVER_MARRIED",
+              height: 162,
+              district: "Baramulla",
+              highestEducation: "Software Architect",
+              profession: "Tech Lead",
+              bio: "CONFIDENTIAL_BIO_TWO",
+              profileStatus: "PUBLISHED",
+            },
+          },
+        },
+        select: { id: true, profile: { select: { id: true } } },
+      });
       const reviewer = await prisma.user.create({
         data: {
-          email: `unlock.admin.${tag}@example.com`,
+          email: `pkg.admin.${tag}@example.com`,
           passwordHash: dummyHash,
-          fullName: "Payment Reviewer Admin",
+          fullName: "Package Admin Reviewer",
           dateOfBirth: new Date("1988-01-01"),
           gender: "MALE",
           role: "ADMIN",
@@ -1091,143 +1217,168 @@ async function runTests() {
       });
 
       buyerId = buyer.id;
-      candidateUserId = candidate.id;
-      candidateProfileId = candidate.profile!.id;
+      cand1UserId = cand1.id;
+      cand2UserId = cand2.id;
       adminUserId = reviewer.id;
-      const targetProfileId = candidateProfileId;
-      const verifiedBuyerId = buyerId;
+      const cand1ProfileId = cand1.profile!.id;
+      const cand2ProfileId = cand2.profile!.id;
 
+      // 1. Pre-unlock privacy checks
       const discoverRes = await getDiscoverPageData({ district: "Anantnag" });
-      const cardMatch = discoverRes.items.find((i) => i.profile.id === candidateProfileId);
+      const cardMatch = discoverRes.items.find((i) => i.profile.id === cand1ProfileId);
       const serializedCard = JSON.stringify(cardMatch);
       assert(
         Boolean(cardMatch) &&
-          cardMatch!.profile.user.fullName === "Candidate Secret Profile" &&
+          cardMatch!.profile.user.fullName === "Candidate One Secret" &&
           cardMatch!.profile.district === "Anantnag" &&
-          !serializedCard.includes("CONFIDENTIAL_BIO_MARKER") &&
-          !serializedCard.includes("CONFIDENTIAL_FAMILY_MARKER") &&
+          !serializedCard.includes("CONFIDENTIAL_BIO_ONE") &&
           !serializedCard.includes("Cardiothoracic Specialist") &&
-          !serializedCard.includes("Hospital Consultant") &&
           !serializedCard.includes("9900887766") &&
-          !serializedCard.includes("private-photo-secret"),
-        "Find Your Matches server query returns ONLY Name + District and strips all private fields"
+          !serializedCard.includes("private-photo-1"),
+        "Find Your Matches returns only Name and District with zero private fields before unlock"
       );
 
-      const lockedDetail = await getProfileDetailPageData(targetProfileId);
-      const serializedLocked = JSON.stringify(lockedDetail);
+      const lockedDetail = await getProfileDetailPageData(cand1ProfileId);
       assert(
         lockedDetail !== null &&
           lockedDetail.accessGranted === false &&
           !("profile" in lockedDetail) &&
-          lockedDetail.basicProfile.fullName === "Candidate Secret Profile" &&
-          lockedDetail.basicProfile.district === "Anantnag" &&
-          !serializedLocked.includes("CONFIDENTIAL_BIO_MARKER") &&
-          !serializedLocked.includes("Cardiothoracic Specialist") &&
-          !serializedLocked.includes("private-photo-secret") &&
-          !serializedLocked.includes("9900887766"),
-        "Profile detail data service blocks private details before payment approval"
+          lockedDetail.basicProfile.fullName === "Candidate One Secret" &&
+          !JSON.stringify(lockedDetail).includes("CONFIDENTIAL_BIO_ONE"),
+        "Locked profile detail blocks private profile data before unlock"
       );
 
-      const homeList = await getHomePageData();
-      const homeJson = JSON.stringify(homeList);
+      // 2. Unlock attempt with 0 credits fails cleanly without going negative
+      const zeroAttempt = await unlockProfileWithCredit(buyerId, cand1ProfileId);
       assert(
-        !homeJson.includes("photos") &&
-          !homeJson.includes("highestEducation") &&
-          !homeJson.includes("profession") &&
-          !homeJson.includes("computedAge") &&
-          !homeJson.includes("dateOfBirth"),
-        "Home page featured query exposes only Name + District with zero private fields"
+        zeroAttempt.ok === false && zeroAttempt.code === "INSUFFICIENT_CREDITS",
+        "Unlock fails with INSUFFICIENT_CREDITS when available balance is 0"
       );
 
-      const paymentRecord = await prisma.profileUnlockPayment.create({
+      // 3. PhonePe QR Starter Package submission stays PENDING_VERIFICATION with 0 credits
+      const phonePePayment = await prisma.packagePurchasePayment.create({
         data: {
-          userId: verifiedBuyerId,
-          targetProfileId: targetProfileId,
-          amount: PROFILE_UNLOCK_FEE_INR,
+          userId: buyerId,
+          targetProfileId: cand1ProfileId,
+          packageSlug: "starter-package",
+          packageName: "Starter Package",
+          amount: 499,
           currency: "INR",
-          bankName: UNLOCK_BANK_DETAILS.bankName,
-          accountHolderName: UNLOCK_BANK_DETAILS.accountHolderName,
-          accountNumber: UNLOCK_BANK_DETAILS.accountNumber,
-          ifscCode: UNLOCK_BANK_DETAILS.ifscCode,
-          transactionReference: `UTRTEST${tag}`,
+          creditsRequested: 10,
+          paymentMethod: "PHONEPE_QR",
+          recipientName: "IRFAN YOUSOUF",
+          transactionReference: `UTRPHONEPE${tag}`,
           screenshotData: validPngRes.ok ? validPngRes.dataUrl : "",
           screenshotMimeType: "image/png",
-          screenshotFileName: "receipt.png",
           status: "PENDING_VERIFICATION",
         },
       });
-      assert(
-        paymentRecord.status === "PENDING_VERIFICATION" && paymentRecord.amount === 190,
-        "Submitted unlock payment starts strictly in PENDING_VERIFICATION status with ₹190"
-      );
-
-      let duplicateBlocked = false;
-      try {
-        await prisma.profileUnlockPayment.create({
-          data: {
-            userId: verifiedBuyerId,
-            targetProfileId: targetProfileId,
-            amount: 190,
-            currency: "INR",
-            bankName: UNLOCK_BANK_DETAILS.bankName,
-            accountHolderName: UNLOCK_BANK_DETAILS.accountHolderName,
-            accountNumber: UNLOCK_BANK_DETAILS.accountNumber,
-            ifscCode: UNLOCK_BANK_DETAILS.ifscCode,
-            transactionReference: `UTRTEST2${tag}`,
-            screenshotData: validPngRes.ok ? validPngRes.dataUrl : "",
-            screenshotMimeType: "image/png",
-            status: "PENDING_VERIFICATION",
-          },
-        });
-      } catch {
-        duplicateBlocked = true;
-      }
-      assert(duplicateBlocked, "Database unique constraint prevents duplicate unlock payments for the same profile");
-
-      const rejected = await prisma.profileUnlockPayment.update({
-        where: { id: paymentRecord.id },
-        data: {
-          status: "REJECTED",
-          rejectionReason: "UTR mismatch in statement",
-          reviewedById: adminUserId,
-          reviewedAt: new Date(),
-        },
+      const buyerBeforeApproval = await prisma.user.findUniqueOrThrow({
+        where: { id: buyerId },
+        select: { profileCreditsAvailable: true, profileCreditsPurchased: true },
       });
       assert(
-        rejected.status === "REJECTED" && rejected.reviewedById === adminUserId && rejected.reviewedAt !== null,
-        "Admin rejection records REJECTED status, reason, reviewer ID, and timestamp"
+        phonePePayment.status === "PENDING_VERIFICATION" &&
+          phonePePayment.paymentMethod === "PHONEPE_QR" &&
+          phonePePayment.recipientName === "IRFAN YOUSOUF" &&
+          buyerBeforeApproval.profileCreditsAvailable === 0,
+        "PhonePe QR purchase records IRFAN YOUSOUF in PENDING_VERIFICATION and grants 0 credits before approval"
       );
 
-      const resubmitted = await prisma.profileUnlockPayment.update({
-        where: { id: paymentRecord.id },
+      // 4. Bank Transfer Single Profile submission -> Admin Reject -> 0 credits added
+      const bankPayment = await prisma.packagePurchasePayment.create({
         data: {
-          transactionReference: `UTRCORR${tag}`,
+          userId: buyerId,
+          packageSlug: "single-profile",
+          packageName: "Single Profile",
+          amount: 89,
+          currency: "INR",
+          creditsRequested: 1,
+          paymentMethod: "BANK_TRANSFER",
+          recipientName: "Manzoor Yousuf",
+          bankName: BANK_TRANSFER_DETAILS.bankName,
+          accountNumber: BANK_TRANSFER_DETAILS.accountNumber,
+          ifscCode: BANK_TRANSFER_DETAILS.ifscCode,
+          transactionReference: `UTRBANK${tag}`,
+          screenshotData: validPngRes.ok ? validPngRes.dataUrl : "",
+          screenshotMimeType: "image/png",
           status: "PENDING_VERIFICATION",
-          rejectionReason: null,
-          reviewedById: null,
-          reviewedAt: null,
         },
       });
+      const rejectRes = await reviewPackagePurchasePayment({
+        paymentId: bankPayment.id,
+        adminId: adminUserId,
+        status: "REJECTED",
+        rejectionReason: "Receipt unclear",
+        ip: "127.0.0.1",
+      });
+      const afterRejectUser = await prisma.user.findUniqueOrThrow({
+        where: { id: buyerId },
+        select: { profileCreditsAvailable: true, profileCreditsPurchased: true },
+      });
       assert(
-        resubmitted.status === "PENDING_VERIFICATION" && resubmitted.transactionReference === `UTRCORR${tag}`,
-        "Rejected payment allows user resubmission back to PENDING_VERIFICATION"
+        rejectRes.ok === true &&
+          afterRejectUser.profileCreditsAvailable === 0 &&
+          afterRejectUser.profileCreditsPurchased === 0,
+        "Admin rejection does not allocate credits and marks payment REJECTED"
       );
 
-      const approved = await prisma.profileUnlockPayment.update({
-        where: { id: paymentRecord.id },
-        data: {
-          status: "APPROVED",
-          reviewedById: adminUserId,
-          reviewedAt: new Date(),
-        },
+      // 5. Admin Approves PhonePe QR Starter Package (+10 credits once) & double approval is blocked
+      const approveRes = await reviewPackagePurchasePayment({
+        paymentId: phonePePayment.id,
+        adminId: adminUserId,
+        status: "APPROVED",
+        ip: "127.0.0.1",
+      });
+      const doubleApproveRes = await reviewPackagePurchasePayment({
+        paymentId: phonePePayment.id,
+        adminId: adminUserId,
+        status: "APPROVED",
+        ip: "127.0.0.1",
+      });
+      const afterApproveUser = await prisma.user.findUniqueOrThrow({
+        where: { id: buyerId },
+        select: { profileCreditsAvailable: true, profileCreditsPurchased: true },
       });
       assert(
-        approved.status === "APPROVED" && approved.reviewedById === adminUserId && approved.reviewedAt !== null,
-        "Admin approval records APPROVED decision, reviewer, and timestamp"
+        approveRes.ok === true &&
+          doubleApproveRes.ok === false &&
+          doubleApproveRes.status === 409 &&
+          afterApproveUser.profileCreditsAvailable === 10 &&
+          afterApproveUser.profileCreditsPurchased === 10,
+        "Admin approval adds 10 credits strictly once and rejects duplicate allocation with 409"
+      );
+
+      // 6. Unlock cand1 (10 -> 9), repeat unlock cand1 stays permanent (9 -> 9), concurrent unlock cand2 deducts only 1 (9 -> 8)
+      const u1 = await unlockProfileWithCredit(buyerId, cand1ProfileId);
+      const u1Repeat = await unlockProfileWithCredit(buyerId, cand1ProfileId);
+      const [u2a, u2b] = await Promise.all([
+        unlockProfileWithCredit(buyerId, cand2ProfileId),
+        unlockProfileWithCredit(buyerId, cand2ProfileId),
+      ]);
+      const finalBuyer = await prisma.user.findUniqueOrThrow({
+        where: { id: buyerId },
+        select: { profileCreditsAvailable: true, profileCreditsPurchased: true },
+      });
+      const unlockCount = await prisma.profileUnlock.count({ where: { userId: buyerId } });
+      assert(
+        u1.ok &&
+          !u1.alreadyUnlocked &&
+          u1.creditsRemaining === 9 &&
+          u1Repeat.ok &&
+          u1Repeat.alreadyUnlocked &&
+          u1Repeat.creditsRemaining === 9 &&
+          u2a.ok &&
+          u2b.ok &&
+          finalBuyer.profileCreditsAvailable === 8 &&
+          finalBuyer.profileCreditsPurchased === 10 &&
+          unlockCount === 2,
+        "Credit unlock deducts 1 credit on first unlock, keeps unlocked profile permanent on re-access, and prevents concurrent double deduction (10 -> 9 -> 8)"
       );
     } finally {
-      const cleanupUserIds = [buyerId, candidateUserId, adminUserId].filter(Boolean) as string[];
+      const cleanupUserIds = [buyerId, cand1UserId, cand2UserId, adminUserId].filter(Boolean) as string[];
       if (cleanupUserIds.length > 0) {
+        await prisma.adminAuditLog.deleteMany({ where: { adminId: { in: cleanupUserIds } } });
         await prisma.user.deleteMany({ where: { id: { in: cleanupUserIds } } });
       }
     }

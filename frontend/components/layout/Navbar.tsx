@@ -15,6 +15,7 @@ import {
   LogOut,
   Bell,
   Sparkles,
+  Coins,
 } from "lucide-react";
 
 interface NavbarProps {
@@ -108,6 +109,15 @@ export function Navbar({ user }: NavbarProps) {
                   {(user.unreadMessages ?? 0) > 0 && (
                     <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-emerald-600 rounded-full ring-2 ring-white" />
                   )}
+                </Link>
+
+                <Link
+                  href="/dashboard/credits"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-amber-950 bg-amber-100 border border-amber-300 rounded-xl hover:bg-amber-200 transition-colors"
+                  title="Profile Access Credits & Packages"
+                >
+                  <Coins className="w-3.5 h-3.5 text-amber-700" />
+                  <span>Credits</span>
                 </Link>
 
                 <Link
@@ -226,6 +236,13 @@ export function Navbar({ user }: NavbarProps) {
                   className="block px-3 py-2 font-medium text-emerald-900 bg-emerald-50 rounded-md"
                 >
                   Dashboard ({user.fullName})
+                </Link>
+                <Link
+                  href="/dashboard/credits"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="block px-3 py-2 font-medium text-emerald-950 bg-amber-50 border border-amber-200 rounded-md"
+                >
+                  Profile Access Credits
                 </Link>
                 {user.role === "ADMIN" || user.role === "SUPER_ADMIN" || user.role === "MODERATOR" ? (
                   <Link

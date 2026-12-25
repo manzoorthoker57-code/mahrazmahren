@@ -12,7 +12,7 @@ export const GET = withApiAuth<{ params: Promise<{ id: string }> }>(
   async (_req, { params }, { session }) => {
     const { id } = await params;
 
-    const payment = await prisma.profileUnlockPayment.findUnique({
+    const payment = await prisma.packagePurchasePayment.findUnique({
       where: { id },
       select: {
         id: true,

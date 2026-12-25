@@ -4,16 +4,14 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiClient } from "@frontend/lib/api-client";
-import type { UnlockPaymentStatusValue } from "@frontend/lib/payment-config";
 import {
   Bookmark,
   CheckCircle2,
-  Clock,
+  Coins,
   Lock,
   MapPin,
   ShieldCheck,
   Unlock,
-  XCircle,
 } from "lucide-react";
 
 interface ProfileCardProps {
@@ -27,18 +25,22 @@ interface ProfileCardProps {
     };
   };
   currentUserId?: string | null;
-  unlockStatus?: UnlockPaymentStatusValue;
+  isUnlocked?: boolean;
+  availableCredits?: number;
   initialShortlisted?: boolean;
 }
 
 export function ProfileCard({
   profile,
   currentUserId,
-  unlockStatus = "NONE",
+  isUnlocked = false,
+  availableCredits = 0,
   initialShortlisted = false,
 }: ProfileCardProps) {
   const router = useRouter();
   const [shortlisted, setShortlisted] = useState(initialShortlisted);
+  const [unlocked, setUnlocked] = useState(isUnlocked);
+  const [unlocking, setUnlocking] = useState(false);
   const isSelf = currentUserId === profile.userId;
 
   const handleToggleShortlist = async () => {
@@ -51,6 +53,27 @@ export function ProfileCard({
     });
     if (res.ok && res.data) {
       setShortlisted(res.data.shortlisted);
+    }
+  };
+
+  const handleUnlockWithCredit = async () => {
+    if (!currentUserId) {
+      router.push("/login");
+      return;
+    }
+    setUnlocking(true);
+    try {
+      const res = await apiClient.post<{
+        success: boolean;
+        creditsRemaining: number;
+      }>(`/api/profiles/${profile.id}/unlock`, {});
+      if (res.ok) {
+        setUnlocked(true);
+        router.push(`/profiles/${profile.id}`);
+        router.refresh();
+      }
+    } finally {
+      setUnlocking(false);
     }
   };
 
@@ -105,26 +128,21 @@ export function ProfileCard({
           </div>
 
           <div className="pt-1">
-            {unlockStatus === "APPROVED" ? (
+            {unlocked || isSelf ? (
               <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
                 <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-                <span>Full Profile Unlocked</span>
+                <span>Full Profile Unlocked (Permanent Access)</span>
               </div>
-            ) : unlockStatus === "PENDING_VERIFICATION" ? (
+            ) : availableCredits > 0 ? (
               <div className="flex items-center gap-2 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                <Clock className="w-4 h-4 flex-shrink-0" />
-                <span>Pending Verification</span>
-              </div>
-            ) : unlockStatus === "REJECTED" ? (
-              <div className="flex items-center gap-2 text-xs font-semibold text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
-                <XCircle className="w-4 h-4 flex-shrink-0" />
-                <span>Payment Rejected — Resubmit</span>
+                <Coins className="w-4 h-4 flex-shrink-0 text-amber-700" />
+                <span>1 Credit Unlocks Complete Profile</span>
               </div>
             ) : (
               <div className="flex items-start gap-2 text-xs text-stone-500 bg-stone-50 border border-stone-200/70 rounded-xl px-3 py-2.5 leading-relaxed">
                 <Lock className="w-3.5 h-3.5 text-amber-700 flex-shrink-0 mt-0.5" />
                 <span>
-                  Personal photos, education, profession &amp; family details unlock after payment verification.
+                  Personal photos, education, profession &amp; family details unlock with 1 profile credit.
                 </span>
               </div>
             )}
@@ -133,23 +151,35 @@ export function ProfileCard({
       </div>
 
       {/* Card Action */}
-      <div className="p-5 pt-0">
-        <Link
-          href={`/profiles/${profile.id}`}
-          className="w-full py-3 px-4 text-center text-xs font-bold text-white bg-[#0F382A] hover:bg-[#164E3A] rounded-xl transition-all shadow-xs flex items-center justify-center gap-2"
-        >
-          {unlockStatus === "APPROVED" || isSelf ? (
-            <>
-              <Unlock className="w-3.5 h-3.5 text-amber-300" />
-              View Full Profile
-            </>
-          ) : (
-            <>
-              <Lock className="w-3.5 h-3.5 text-amber-300" />
-              View Full Profile
-            </>
-          )}
-        </Link>
+      <div className="p-5 pt-0 space-y-2">
+        {!unlocked && !isSelf && currentUserId && availableCredits > 0 ? (
+          <button
+            type="button"
+            disabled={unlocking}
+            onClick={handleUnlockWithCredit}
+            className="w-full py-3 px-4 text-center text-xs font-bold text-white bg-[#0F382A] hover:bg-[#164E3A] disabled:opacity-60 rounded-xl transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Unlock className="w-3.5 h-3.5 text-amber-300" />
+            {unlocking ? "Unlocking..." : "View Full Profile (1 Credit)"}
+          </button>
+        ) : (
+          <Link
+            href={`/profiles/${profile.id}`}
+            className="w-full py-3 px-4 text-center text-xs font-bold text-white bg-[#0F382A] hover:bg-[#164E3A] rounded-xl transition-all shadow-xs flex items-center justify-center gap-2"
+          >
+            {unlocked || isSelf ? (
+              <>
+                <Unlock className="w-3.5 h-3.5 text-amber-300" />
+                View Full Profile
+              </>
+            ) : (
+              <>
+                <Lock className="w-3.5 h-3.5 text-amber-300" />
+                View Full Profile
+              </>
+            )}
+          </Link>
+        )}
       </div>
     </div>
   );

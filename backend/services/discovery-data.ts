@@ -110,8 +110,6 @@ export function buildProfessionWhereFilter(rawProfession?: string): Record<strin
   };
 }
 
-import type { UnlockPaymentStatusValue } from "@frontend/lib/payment-config";
-
 export interface DiscoverCardItem {
   profile: {
     id: string;
@@ -122,23 +120,36 @@ export interface DiscoverCardItem {
       fullName: string;
     };
   };
-  unlockStatus: UnlockPaymentStatusValue;
+  isUnlocked: boolean;
   initialShortlisted: boolean;
 }
 
 export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
   currentUserId: string | null;
+  creditSummary: {
+    availableCredits: number;
+    totalCreditsPurchased: number;
+  };
   items: DiscoverCardItem[];
 }> {
   const session = await getSession();
 
   let userShortlistedIds = new Set<string>();
-  const unlockStatusByProfileId = new Map<string, UnlockPaymentStatusValue>();
+  let unlockedProfileIds = new Set<string>();
+  let availableCredits = 0;
+  let totalCreditsPurchased = 0;
   const excludedUserIds: string[] = [];
 
   if (session) {
     excludedUserIds.push(session.userId);
-    const [shortlists, blocks, unlockPayments] = await Promise.all([
+    const [currentUser, shortlists, blocks, unlockedRecords] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: session.userId },
+        select: {
+          profileCreditsAvailable: true,
+          profileCreditsPurchased: true,
+        },
+      }),
       prisma.shortlist.findMany({
         where: { userId: session.userId },
         select: { profileId: true },
@@ -149,16 +160,16 @@ export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
         },
         select: { blockerId: true, blockedId: true },
       }),
-      prisma.profileUnlockPayment.findMany({
+      prisma.profileUnlock.findMany({
         where: { userId: session.userId },
-        select: { targetProfileId: true, status: true },
+        select: { targetProfileId: true },
       }),
     ]);
 
+    availableCredits = currentUser?.profileCreditsAvailable ?? 0;
+    totalCreditsPurchased = currentUser?.profileCreditsPurchased ?? 0;
     userShortlistedIds = new Set(shortlists.map((s) => s.profileId));
-    for (const up of unlockPayments) {
-      unlockStatusByProfileId.set(up.targetProfileId, up.status);
-    }
+    unlockedProfileIds = new Set(unlockedRecords.map((u) => u.targetProfileId));
     for (const block of blocks) {
       excludedUserIds.push(
         block.blockerId === session.userId ? block.blockedId : block.blockerId
@@ -192,7 +203,7 @@ export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
   }
 
   // Only select minimal DB fields needed for age filtering and basic public card (Name + District).
-  // All private profile details remain stripped from server responses before payment approval.
+  // All private profile details remain stripped from server responses before profile unlock.
   const profiles = await prisma.matrimonialProfile.findMany({
     where: whereClause,
     select: {
@@ -233,12 +244,16 @@ export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
           fullName: p.user.fullName,
         },
       },
-      unlockStatus: unlockStatusByProfileId.get(p.id) || ("NONE" as const),
+      isUnlocked: unlockedProfileIds.has(p.id),
       initialShortlisted: userShortlistedIds.has(p.id),
     }));
 
   return {
     currentUserId: session?.userId || null,
+    creditSummary: {
+      availableCredits,
+      totalCreditsPurchased,
+    },
     items: basicItems,
   };
 }
@@ -298,40 +313,58 @@ export async function getProfileDetailPageData(id: string) {
     }
   }
 
-  const paymentRecord =
+  const [viewerWallet, unlockRecord, latestPurchaseRecord] =
     session && !isOwnProfile && !isAdmin
-      ? await prisma.profileUnlockPayment.findUnique({
-          where: {
-            userId_targetProfileId: {
-              userId: session.userId,
-              targetProfileId: profileHeader.id,
+      ? await Promise.all([
+          prisma.user.findUnique({
+            where: { id: session.userId },
+            select: {
+              profileCreditsAvailable: true,
+              profileCreditsPurchased: true,
             },
-          },
-          select: {
-            id: true,
-            amount: true,
-            currency: true,
-            transactionReference: true,
-            screenshotMimeType: true,
-            screenshotFileName: true,
-            status: true,
-            rejectionReason: true,
-            reviewedAt: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-        })
-      : null;
+          }),
+          prisma.profileUnlock.findUnique({
+            where: {
+              userId_targetProfileId: {
+                userId: session.userId,
+                targetProfileId: profileHeader.id,
+              },
+            },
+            select: { id: true, createdAt: true },
+          }),
+          prisma.packagePurchasePayment.findFirst({
+            where: { userId: session.userId },
+            orderBy: { createdAt: "desc" },
+            select: {
+              id: true,
+              packageSlug: true,
+              packageName: true,
+              amount: true,
+              currency: true,
+              creditsRequested: true,
+              paymentMethod: true,
+              recipientName: true,
+              transactionReference: true,
+              screenshotMimeType: true,
+              screenshotFileName: true,
+              status: true,
+              rejectionReason: true,
+              reviewedAt: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+          }),
+        ])
+      : [null, null, null];
 
-  const unlockPayment = paymentRecord
+  const latestPayment = latestPurchaseRecord
     ? {
-        ...paymentRecord,
-        screenshotUrl: `/api/payments/profile-unlock/${paymentRecord.id}/screenshot`,
+        ...latestPurchaseRecord,
+        screenshotUrl: `/api/payments/package-purchase/${latestPurchaseRecord.id}/screenshot`,
       }
     : null;
 
-  const accessGranted =
-    isOwnProfile || isAdmin || paymentRecord?.status === "APPROVED";
+  const accessGranted = isOwnProfile || isAdmin || Boolean(unlockRecord);
 
   if (!accessGranted) {
     return {
@@ -339,13 +372,15 @@ export async function getProfileDetailPageData(id: string) {
       isAuthenticated: Boolean(session),
       isOwnProfile: false as const,
       isAdmin: false as const,
+      availableCredits: viewerWallet?.profileCreditsAvailable ?? 0,
+      totalCreditsPurchased: viewerWallet?.profileCreditsPurchased ?? 0,
       basicProfile: {
         id: profileHeader.id,
         userId: profileHeader.userId,
         fullName: profileHeader.user.fullName,
         district: profileHeader.district,
       },
-      unlockPayment,
+      latestPayment,
     };
   }
 
@@ -469,9 +504,9 @@ export async function getProfileDetailPageData(id: string) {
     isAuthenticated: Boolean(session),
     isOwnProfile,
     isAdmin,
-    hasApprovedUnlock: paymentRecord?.status === "APPROVED",
+    hasApprovedUnlock: Boolean(unlockRecord),
     hasShortlisted,
     interestSummary,
-    unlockPayment,
+    availableCredits: viewerWallet?.profileCreditsAvailable ?? 0,
   };
 }

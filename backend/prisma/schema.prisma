@@ -39,31 +39,43 @@ enum InterestStatus {
   WITHDRAWN
 }
 
-enum UnlockPaymentStatus {
+enum PaymentMethodType {
+  PHONEPE_QR
+  BANK_TRANSFER
+}
+
+enum PackagePurchaseStatus {
   PENDING_VERIFICATION
   APPROVED
   REJECTED
 }
 
+enum CreditLedgerType {
+  PURCHASE_CREDIT
+  PROFILE_UNLOCK_DEBIT
+}
+
 model User {
-  id                  String               @id @default(cuid())
-  email               String               @unique
-  passwordHash        String
-  fullName            String
-  phone               String?
-  countryCode         String               @default("+91")
-  dateOfBirth         DateTime
-  gender              String
-  currentCountry      String               @default("India")
-  role                Role                 @default(USER)
-  status              UserStatus           @default(ACTIVE)
-  isEmailVerified     Boolean              @default(false)
-  isPhoneVerified     Boolean              @default(false)
-  termsAccepted       Boolean              @default(true)
-  termsAcceptedAt     DateTime             @default(now())
-  lastLoginAt         DateTime?
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
+  id                       String                    @id @default(cuid())
+  email                    String                    @unique
+  passwordHash             String
+  fullName                 String
+  phone                    String?
+  countryCode              String                    @default("+91")
+  dateOfBirth              DateTime
+  gender                   String
+  currentCountry           String                    @default("India")
+  role                     Role                      @default(USER)
+  status                   UserStatus                @default(ACTIVE)
+  isEmailVerified          Boolean                   @default(false)
+  isPhoneVerified          Boolean                   @default(false)
+  termsAccepted            Boolean                   @default(true)
+  termsAcceptedAt          DateTime                  @default(now())
+  lastLoginAt              DateTime?
+  profileCreditsAvailable  Int                       @default(0)
+  profileCreditsPurchased  Int                       @default(0)
+  createdAt                DateTime                  @default(now())
+  updatedAt                DateTime                  @updatedAt
 
   sessions            Session[]
   profile             MatrimonialProfile?
@@ -86,8 +98,11 @@ model User {
   moderationActions   ModerationAction[]   @relation("AdminModerations")
   moderationsReceived ModerationAction[]   @relation("UserModerations")
   consents            ConsentRecord[]
-  unlockPaymentsSubmitted ProfileUnlockPayment[] @relation("UnlockPaymentSubmitter")
-  unlockPaymentsReviewed  ProfileUnlockPayment[] @relation("UnlockPaymentReviewer")
+  packagePurchasesSubmitted PackagePurchasePayment[] @relation("PackagePurchaseSubmitter")
+  packagePurchasesReviewed  PackagePurchasePayment[] @relation("PackagePurchaseReviewer")
+  creditLedgerEntries       CreditLedgerEntry[]      @relation("UserCreditLedger")
+  creditLedgerAdminEntries  CreditLedgerEntry[]      @relation("AdminCreditLedger")
+  profileUnlocks            ProfileUnlock[]          @relation("UserUnlockedProfiles")
 
   @@index([status])
   @@index([role, status])
@@ -187,7 +202,9 @@ model MatrimonialProfile {
   partnerPreference       PartnerPreference?
   shortlistedBy           Shortlist[]
   reports                 Report[]
-  unlockPayments          ProfileUnlockPayment[] @relation("UnlockedProfilePayments")
+  profileUnlocks          ProfileUnlock[]          @relation("TargetUnlockedProfile")
+  packagePurchaseContext  PackagePurchasePayment[] @relation("PackagePurchaseTargetContext")
+  creditLedgerReferences  CreditLedgerEntry[]      @relation("LedgerTargetProfile")
 
   @@index([profileStatus, district])
   @@index([profileStatus, createdAt])
@@ -476,34 +493,80 @@ model ConsentRecord {
   @@index([userId])
 }
 
-model ProfileUnlockPayment {
-  id                   String              @id @default(cuid())
+model PackagePurchasePayment {
+  id                   String                @id @default(cuid())
   userId               String
-  targetProfileId      String
-  amount               Int                 @default(190)
-  currency             String              @default("INR")
-  bankName             String              @default("Jammu & Kashmir Bank (J&K Bank)")
-  accountHolderName    String              @default("Manzoor Yousuf")
-  accountNumber        String              @default("0396040100504904")
-  ifscCode             String              @default("JAKA0BJHOSP")
-  transactionReference String              @unique
+  targetProfileId      String?
+  packageSlug          String
+  packageName          String
+  amount               Int
+  currency             String                @default("INR")
+  creditsRequested     Int
+  paymentMethod        PaymentMethodType
+  recipientName        String
+  bankName             String?
+  accountNumber        String?
+  ifscCode             String?
+  transactionReference String                @unique
   screenshotData       String
   screenshotMimeType   String
   screenshotFileName   String?
-  status               UnlockPaymentStatus @default(PENDING_VERIFICATION)
+  status               PackagePurchaseStatus @default(PENDING_VERIFICATION)
+  creditsAllocated     Boolean               @default(false)
   rejectionReason      String?
   adminNotes           String?
   reviewedById         String?
   reviewedAt           DateTime?
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
 
-  user                 User                @relation("UnlockPaymentSubmitter", fields: [userId], references: [id], onDelete: Cascade)
-  targetProfile        MatrimonialProfile  @relation("UnlockedProfilePayments", fields: [targetProfileId], references: [id], onDelete: Cascade)
-  reviewedBy           User?               @relation("UnlockPaymentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  user                 User                  @relation("PackagePurchaseSubmitter", fields: [userId], references: [id], onDelete: Cascade)
+  targetProfile        MatrimonialProfile?   @relation("PackagePurchaseTargetContext", fields: [targetProfileId], references: [id], onDelete: SetNull)
+  reviewedBy           User?                 @relation("PackagePurchaseReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  ledgerEntry          CreditLedgerEntry?
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([reviewedById])
+  @@index([targetProfileId])
+}
+
+model CreditLedgerEntry {
+  id                String                  @id @default(cuid())
+  userId            String
+  entryType         CreditLedgerType
+  delta             Int
+  balanceAfter      Int
+  description       String
+  purchasePaymentId String?                 @unique
+  targetProfileId   String?
+  createdByAdminId  String?
+  createdAt         DateTime                @default(now())
+
+  user              User                    @relation("UserCreditLedger", fields: [userId], references: [id], onDelete: Cascade)
+  purchasePayment   PackagePurchasePayment? @relation(fields: [purchasePaymentId], references: [id], onDelete: SetNull)
+  targetProfile     MatrimonialProfile?     @relation("LedgerTargetProfile", fields: [targetProfileId], references: [id], onDelete: SetNull)
+  createdByAdmin    User?                   @relation("AdminCreditLedger", fields: [createdByAdminId], references: [id], onDelete: SetNull)
+  profileUnlock     ProfileUnlock?
+
+  @@index([userId, createdAt])
+  @@index([targetProfileId])
+  @@index([createdByAdminId])
+}
+
+model ProfileUnlock {
+  id              String             @id @default(cuid())
+  userId          String
+  targetProfileId String
+  creditsUsed     Int                @default(1)
+  ledgerEntryId   String?            @unique
+  createdAt       DateTime           @default(now())
+
+  user            User               @relation("UserUnlockedProfiles", fields: [userId], references: [id], onDelete: Cascade)
+  targetProfile   MatrimonialProfile @relation("TargetUnlockedProfile", fields: [targetProfileId], references: [id], onDelete: Cascade)
+  ledgerEntry     CreditLedgerEntry? @relation(fields: [ledgerEntryId], references: [id], onDelete: SetNull)
 
   @@unique([userId, targetProfileId])
-  @@index([status, createdAt])
+  @@index([userId, createdAt])
   @@index([targetProfileId])
-  @@index([reviewedById])
 }

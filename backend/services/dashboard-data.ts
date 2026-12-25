@@ -1,6 +1,5 @@
 import { prisma, SAFE_MEMBER_SELECT } from "@backend/lib/prisma";
 import { calculateAge, getSession } from "@backend/lib/auth";
-import type { UnlockPaymentStatusValue } from "@frontend/lib/payment-config";
 
 const INTEREST_USER_SELECT = {
   ...SAFE_MEMBER_SELECT,
@@ -37,6 +36,8 @@ export async function getDashboardPageData() {
       role: true,
       status: true,
       isEmailVerified: true,
+      profileCreditsAvailable: true,
+      profileCreditsPurchased: true,
       profile: {
         include: {
           photos: true,
@@ -57,6 +58,9 @@ export async function getDashboardPageData() {
     shortlistsCount,
     unreadMessagesCount,
     recentReceivedInterests,
+    profilesUnlockedCount,
+    unlockedProfiles,
+    packagePaymentHistory,
   ] = await Promise.all([
     prisma.interest.count({
       where: { receiverId: user.id, status: "PENDING" },
@@ -86,6 +90,56 @@ export async function getDashboardPageData() {
       take: 3,
       orderBy: { createdAt: "desc" },
     }),
+    prisma.profileUnlock.count({
+      where: { userId: user.id },
+    }),
+    prisma.profileUnlock.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: {
+        id: true,
+        createdAt: true,
+        targetProfile: {
+          select: {
+            id: true,
+            district: true,
+            user: {
+              select: {
+                id: true,
+                fullName: true,
+              },
+            },
+          },
+        },
+      },
+    }),
+    prisma.packagePurchasePayment.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: "desc" },
+      take: 15,
+      select: {
+        id: true,
+        packageSlug: true,
+        packageName: true,
+        amount: true,
+        currency: true,
+        creditsRequested: true,
+        paymentMethod: true,
+        recipientName: true,
+        bankName: true,
+        accountNumber: true,
+        ifscCode: true,
+        transactionReference: true,
+        screenshotMimeType: true,
+        screenshotFileName: true,
+        status: true,
+        creditsAllocated: true,
+        rejectionReason: true,
+        reviewedAt: true,
+        createdAt: true,
+      },
+    }),
   ]);
 
   return {
@@ -95,6 +149,16 @@ export async function getDashboardPageData() {
     mutualMatchesCount,
     shortlistsCount,
     unreadMessagesCount,
+    creditSummary: {
+      availableCredits: user.profileCreditsAvailable,
+      totalCreditsPurchased: user.profileCreditsPurchased,
+      profilesUnlockedCount,
+    },
+    unlockedProfiles,
+    packagePaymentHistory: packagePaymentHistory.map((p) => ({
+      ...p,
+      screenshotUrl: `/api/payments/package-purchase/${p.id}/screenshot`,
+    })),
     recentReceivedInterests: recentReceivedInterests.map((interest) => ({
       ...interest,
       senderAge: calculateAge(new Date(interest.sender.dateOfBirth)),
@@ -241,7 +305,11 @@ export async function getShortlistPageData() {
   const session = await getSession();
   if (!session) return null;
 
-  const [shortlists, unlockPayments] = await Promise.all([
+  const [currentUser, shortlists, unlockedRecords] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: session.userId },
+      select: { profileCreditsAvailable: true },
+    }),
     prisma.shortlist.findMany({
       where: { userId: session.userId },
       select: {
@@ -262,24 +330,110 @@ export async function getShortlistPageData() {
       },
       orderBy: { createdAt: "desc" },
     }),
-    prisma.profileUnlockPayment.findMany({
+    prisma.profileUnlock.findMany({
       where: { userId: session.userId },
-      select: { targetProfileId: true, status: true },
+      select: { targetProfileId: true },
     }),
   ]);
 
-  const unlockMap = new Map<string, UnlockPaymentStatusValue>();
-  for (const up of unlockPayments) {
-    unlockMap.set(up.targetProfileId, up.status);
-  }
+  const unlockedSet = new Set(unlockedRecords.map((u) => u.targetProfileId));
 
   return {
     currentUserId: session.userId,
+    availableCredits: currentUser?.profileCreditsAvailable ?? 0,
     items: shortlists.map((s) => ({
       id: s.id,
       profile: s.profile,
-      unlockStatus: unlockMap.get(s.profile.id) || ("NONE" as const),
+      isUnlocked: unlockedSet.has(s.profile.id),
     })),
+  };
+}
+
+export async function getCreditsCheckoutData(
+  selectedPackageSlug?: string,
+  resubmitId?: string
+) {
+  const session = await getSession();
+  if (!session) return null;
+
+  const [user, unlockedCount, payments, ledgerEntries] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: session.userId },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        profileCreditsAvailable: true,
+        profileCreditsPurchased: true,
+      },
+    }),
+    prisma.profileUnlock.count({
+      where: { userId: session.userId },
+    }),
+    prisma.packagePurchasePayment.findMany({
+      where: { userId: session.userId },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      select: {
+        id: true,
+        packageSlug: true,
+        packageName: true,
+        amount: true,
+        currency: true,
+        creditsRequested: true,
+        paymentMethod: true,
+        recipientName: true,
+        bankName: true,
+        accountNumber: true,
+        ifscCode: true,
+        transactionReference: true,
+        screenshotMimeType: true,
+        screenshotFileName: true,
+        status: true,
+        creditsAllocated: true,
+        rejectionReason: true,
+        reviewedAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.creditLedgerEntry.findMany({
+      where: { userId: session.userId },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      select: {
+        id: true,
+        entryType: true,
+        delta: true,
+        balanceAfter: true,
+        description: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  if (!user) return null;
+
+  const serializedPayments = payments.map((p) => ({
+    ...p,
+    screenshotUrl: `/api/payments/package-purchase/${p.id}/screenshot`,
+  }));
+
+  const resubmitPayment = resubmitId
+    ? serializedPayments.find((p) => p.id === resubmitId && p.status === "REJECTED") ||
+      null
+    : null;
+
+  return {
+    user,
+    creditSummary: {
+      availableCredits: user.profileCreditsAvailable,
+      totalCreditsPurchased: user.profileCreditsPurchased,
+      profilesUnlockedCount: unlockedCount,
+    },
+    selectedPackageSlug: selectedPackageSlug || null,
+    resubmitPayment,
+    payments: serializedPayments,
+    ledgerEntries,
   };
 }
 
