@@ -92,6 +92,13 @@ export const INCOME_RANGES = [
   "Undisclosed",
 ] as const;
 
+export const PHOTO_VISIBILITY_OPTIONS = [
+  { value: "ALL_MEMBERS", label: "Visible to Unlocked & Authorized Members" },
+  { value: "CONNECTED_ONLY", label: "Only Mutually Accepted Matches" },
+  { value: "BLURRED", label: "Hidden until Mutual Match Consent" },
+  { value: "EVERYONE", label: "Visible to Everyone" },
+] as const;
+
 export const DEFAULT_FEMALE_PHOTO_PLACEHOLDER =
   "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400";
 export const DEFAULT_MALE_PHOTO_PLACEHOLDER =

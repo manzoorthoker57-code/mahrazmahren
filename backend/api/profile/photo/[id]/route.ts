@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma, SAFE_PHOTO_SELECT } from "@backend/lib/prisma";
+import { getSession } from "@backend/lib/auth";
 import {
   ADMIN_ROLES,
   NO_STORE_HEADERS,
@@ -8,10 +9,12 @@ import {
   jsonSuccess,
   parseSafeJsonObject,
   withApiAuth,
+  withPublicApi,
 } from "@backend/lib/api-auth";
 import {
   assembleChunkedPhotoUpload,
   buildVersionedPhotoUrl,
+  canViewerSeeProfilePhoto,
   decodeStoredProfilePhoto,
   revalidateProfilePhotoPaths,
   validateProfilePhotoFile,
@@ -42,40 +45,49 @@ function createBufferStream(buffer: Buffer): ReadableStream<Uint8Array> {
   });
 }
 
-export const GET = withApiAuth<{ params: Promise<{ id: string }> }>(
-  async (_req, { params }, { session }) => {
+export const GET = withPublicApi<{ params: Promise<{ id: string }> }>(
+  async (_req, { params }) => {
     const { id } = await params;
 
-    const photo = await prisma.profilePhoto.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        profileId: true,
-        imageData: true,
-        mimeType: true,
-        isApproved: true,
-        profile: {
-          select: {
-            id: true,
-            userId: true,
-            profileStatus: true,
-            photoVisibility: true,
-            user: {
-              select: {
-                status: true,
+    const [session, photo] = await Promise.all([
+      getSession(),
+      prisma.profilePhoto.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          profileId: true,
+          imageData: true,
+          mimeType: true,
+          isPrimary: true,
+          isApproved: true,
+          profile: {
+            select: {
+              id: true,
+              userId: true,
+              profileStatus: true,
+              photoVisibility: true,
+              user: {
+                select: {
+                  status: true,
+                },
               },
             },
           },
         },
-      },
-    });
+      }),
+    ]);
 
     if (!photo || !photo.imageData || !photo.mimeType) {
+      if (!session) {
+        return jsonError("Unauthorized. Please sign in to continue.", 401);
+      }
       return jsonError("Profile photo not found.", 404);
     }
 
-    const isOwner = photo.profile.userId === session.userId;
-    const isAdmin = (ADMIN_ROLES as readonly string[]).includes(session.role);
+    const isOwner = Boolean(session && photo.profile.userId === session.userId);
+    const isAdmin = Boolean(
+      session && (ADMIN_ROLES as readonly string[]).includes(session.role)
+    );
 
     if (!isOwner && !isAdmin) {
       if (
@@ -83,69 +95,94 @@ export const GET = withApiAuth<{ params: Promise<{ id: string }> }>(
         photo.profile.profileStatus !== "PUBLISHED" ||
         photo.profile.user.status !== "ACTIVE"
       ) {
+        if (!session) {
+          return jsonError("Unauthorized. Please sign in to continue.", 401);
+        }
         return jsonError("You are not authorized to view this profile photo.", 403);
       }
 
-      const [blocked, unlockRecord, matchRecord, acceptedInterest] = await Promise.all([
-        prisma.block.findFirst({
-          where: {
-            OR: [
-              { blockerId: session.userId, blockedId: photo.profile.userId },
-              { blockerId: photo.profile.userId, blockedId: session.userId },
-            ],
-          },
-          select: { id: true },
-        }),
-        prisma.profileUnlock.findUnique({
-          where: {
-            userId_targetProfileId: {
-              userId: session.userId,
-              targetProfileId: photo.profileId,
+      const isPublicPrimary =
+        photo.profile.photoVisibility === "EVERYONE" && photo.isPrimary;
+
+      if (isPublicPrimary) {
+        if (session) {
+          const blocked = await prisma.block.findFirst({
+            where: {
+              OR: [
+                { blockerId: session.userId, blockedId: photo.profile.userId },
+                { blockerId: photo.profile.userId, blockedId: session.userId },
+              ],
             },
-          },
-          select: { id: true },
-        }),
-        prisma.match.findFirst({
-          where: {
-            OR: [
-              { user1Id: session.userId, user2Id: photo.profile.userId },
-              { user1Id: photo.profile.userId, user2Id: session.userId },
-            ],
-          },
-          select: { id: true },
-        }),
-        prisma.interest.findFirst({
-          where: {
-            status: "ACCEPTED",
-            OR: [
-              { senderId: session.userId, receiverId: photo.profile.userId },
-              { senderId: photo.profile.userId, receiverId: session.userId },
-            ],
-          },
-          select: { id: true },
-        }),
-      ]);
+            select: { id: true },
+          });
+          if (blocked) {
+            return jsonError("You are not authorized to view this profile photo.", 403);
+          }
+        }
+      } else {
+        if (!session) {
+          return jsonError("Unauthorized. Please sign in to continue.", 401);
+        }
 
-      if (blocked) {
-        return jsonError("You are not authorized to view this profile photo.", 403);
-      }
+        const [blocked, unlockRecord, matchRecord, acceptedInterest] = await Promise.all([
+          prisma.block.findFirst({
+            where: {
+              OR: [
+                { blockerId: session.userId, blockedId: photo.profile.userId },
+                { blockerId: photo.profile.userId, blockedId: session.userId },
+              ],
+            },
+            select: { id: true },
+          }),
+          prisma.profileUnlock.findUnique({
+            where: {
+              userId_targetProfileId: {
+                userId: session.userId,
+                targetProfileId: photo.profileId,
+              },
+            },
+            select: { id: true },
+          }),
+          prisma.match.findFirst({
+            where: {
+              OR: [
+                { user1Id: session.userId, user2Id: photo.profile.userId },
+                { user1Id: photo.profile.userId, user2Id: session.userId },
+              ],
+            },
+            select: { id: true },
+          }),
+          prisma.interest.findFirst({
+            where: {
+              status: "ACCEPTED",
+              OR: [
+                { senderId: session.userId, receiverId: photo.profile.userId },
+                { senderId: photo.profile.userId, receiverId: session.userId },
+              ],
+            },
+            select: { id: true },
+          }),
+        ]);
 
-      const isMutualMatch = Boolean(matchRecord || acceptedInterest);
-      const hasUnlock = Boolean(unlockRecord);
+        const allowed = canViewerSeeProfilePhoto({
+          isSelf: false,
+          isAdmin: false,
+          isBlocked: Boolean(blocked),
+          isUnlocked: Boolean(unlockRecord),
+          isMutual: Boolean(matchRecord || acceptedInterest),
+          photoVisibility: photo.profile.photoVisibility,
+          isPrimaryPhoto: photo.isPrimary,
+        });
 
-      if (!hasUnlock && !isMutualMatch) {
-        return jsonError("Unlock this full profile to view protected photographs.", 403);
-      }
-
-      if (
-        (photo.profile.photoVisibility === "CONNECTED_ONLY" ||
-          photo.profile.photoVisibility === "BLURRED") &&
-        !isMutualMatch
-      ) {
-        return jsonError(
-          "This member restricts full photographs to mutually accepted matches.",
-          403
-        );
+        if (!allowed) {
+          return jsonError(
+            photo.profile.photoVisibility === "CONNECTED_ONLY" ||
+              photo.profile.photoVisibility === "BLURRED"
+              ? "This member restricts full photographs to mutually accepted matches."
+              : "Unlock this full profile to view protected photographs.",
+            403
+          );
+        }
       }
     }
 
@@ -163,7 +200,8 @@ export const GET = withApiAuth<{ params: Promise<{ id: string }> }>(
         "Content-Disposition": "inline",
       },
     });
-  }
+  },
+  { checkOrigin: false }
 );
 
 export const PATCH = withApiAuth<{ params: Promise<{ id: string }> }>(

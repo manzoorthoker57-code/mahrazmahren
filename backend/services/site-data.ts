@@ -140,20 +140,30 @@ export async function getHomePageDataForViewer(
   }
 
   const authorizedProfileIds: string[] = [];
+  const privilegedProfileIds = new Set<string>();
   const permissionByProfileId = new Map<string, boolean>();
 
   for (const profile of featuredProfiles) {
+    const isSelf = viewerId === profile.userId;
+    const isUnlocked = unlockedSet.has(profile.id);
+    const isMutual = mutualSet.has(profile.userId);
+    const isBlocked = blockedSet.has(profile.userId);
+
     const canViewPhoto = canViewerSeeProfilePhoto({
-      isSelf: viewerId === profile.userId,
+      isSelf,
       isAdmin,
-      isBlocked: blockedSet.has(profile.userId),
-      isUnlocked: unlockedSet.has(profile.id),
-      isMutual: mutualSet.has(profile.userId),
+      isBlocked,
+      isUnlocked,
+      isMutual,
       photoVisibility: profile.photoVisibility,
+      isPrimaryPhoto: true,
     });
     permissionByProfileId.set(profile.id, canViewPhoto);
     if (canViewPhoto) {
       authorizedProfileIds.push(profile.id);
+      if (isSelf || isAdmin || isUnlocked || isMutual) {
+        privilegedProfileIds.add(profile.id);
+      }
     }
   }
 
@@ -168,13 +178,16 @@ export async function getHomePageDataForViewer(
           select: {
             profileId: true,
             url: true,
+            isPrimary: true,
           },
         })
       : [];
 
   const primaryPhotoByProfileId = new Map<string, string>();
   for (const photo of approvedPhotos) {
-    if (!primaryPhotoByProfileId.has(photo.profileId)) {
+    if (primaryPhotoByProfileId.has(photo.profileId)) continue;
+    // Public EVERYONE visitors only ever receive explicit primary photos, never secondary private photos
+    if (privilegedProfileIds.has(photo.profileId) || photo.isPrimary) {
       primaryPhotoByProfileId.set(photo.profileId, photo.url);
     }
   }

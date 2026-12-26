@@ -256,7 +256,12 @@ export const profileUpdateSchema = z.object({
   siblingsDetails: optionalTrimmedString(500),
   familyLocation: optionalTrimmedString(200),
   familyContactPreference: optionalTrimmedString(100),
-  photoVisibility: optionalEnum(["ALL_MEMBERS", "CONNECTED_ONLY", "BLURRED"]),
+  photoVisibility: optionalEnum([
+    "ALL_MEMBERS",
+    "CONNECTED_ONLY",
+    "BLURRED",
+    "EVERYONE",
+  ]),
   contactVisibility: optionalEnum(["ACCEPTED_ONLY", "PREMIUM_ONLY", "REQUEST_ONLY"]),
   partnerPreference: z.preprocess(
     (val) => (val === null ? undefined : val),

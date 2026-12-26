@@ -13,6 +13,9 @@ const PUBLIC_API_ROUTES = new Set([
   "/api/contact",
 ]);
 
+// Individual photo GET requests are validated inside /api/profile/photo/[id] against photoVisibility & unlock status.
+const PUBLIC_PHOTO_READ_PATH = /^\/api\/profile\/photo\/[^/]+$/;
+
 function isSameOrigin(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return true;
@@ -60,7 +63,11 @@ export function handleProxyRequest(request: NextRequest) {
       );
     }
 
-    if (!PUBLIC_API_ROUTES.has(pathname) && !sessionToken) {
+    const isPublicPhotoGet =
+      (request.method === "GET" || request.method === "HEAD") &&
+      PUBLIC_PHOTO_READ_PATH.test(pathname);
+
+    if (!PUBLIC_API_ROUTES.has(pathname) && !isPublicPhotoGet && !sessionToken) {
       return attachSecurityHeaders(
         NextResponse.json(
           { error: "Authentication required. Please sign in to continue." },

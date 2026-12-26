@@ -86,6 +86,7 @@ import {
 import {
   DEFAULT_FEMALE_PHOTO_PLACEHOLDER,
   DEFAULT_MALE_PHOTO_PLACEHOLDER,
+  PHOTO_VISIBILITY_OPTIONS,
 } from "../frontend/lib/constants";
 import { GET as photoPhotoCollectionGet, POST as profilePhotoPost } from "../backend/api/profile/photo/route";
 import { POST as profilePhotoChunkPost } from "../backend/api/profile/photo/chunk/route";
@@ -2833,6 +2834,240 @@ async function runTests() {
     } finally {
       await prisma.profileUnlock.deleteMany({ where: { userId: { in: created17Ids } } });
       await prisma.user.deleteMany({ where: { id: { in: created17Ids } } });
+    }
+  }
+
+  // TEST SUITE 18: "VISIBLE TO EVERYONE" PHOTO VISIBILITY & REVOCATION ACROSS HOME, DISCOVER & STREAM API
+  console.log("\n▶️  18. Photo Visibility 'Visible to Everyone' & Privacy Revocation Tests:");
+  {
+    assert(
+      PHOTO_VISIBILITY_OPTIONS.length === 4 &&
+        PHOTO_VISIBILITY_OPTIONS.some(
+          (o) => o.value === "ALL_MEMBERS" && o.label.includes("Unlocked & Authorized")
+        ) &&
+        PHOTO_VISIBILITY_OPTIONS.some(
+          (o) => o.value === "CONNECTED_ONLY" && o.label.includes("Only Mutually Accepted")
+        ) &&
+        PHOTO_VISIBILITY_OPTIONS.some(
+          (o) => o.value === "BLURRED" && o.label.includes("Hidden until Mutual")
+        ) &&
+        PHOTO_VISIBILITY_OPTIONS.some(
+          (o) => o.value === "EVERYONE" && o.label === "Visible to Everyone"
+        ),
+      "PHOTO_VISIBILITY_OPTIONS exposes all 4 options including Visible to Everyone"
+    );
+
+    const publicProxyGet = proxy(
+      new NextRequest("http://localhost:3005/api/profile/photo/some_photo_id?v=123", {
+        method: "GET",
+      })
+    );
+    const unauthCollectionProxyGet = proxy(
+      new NextRequest("http://localhost:3005/api/profile/photo", { method: "GET" })
+    );
+    const unauthPatchProxy = proxy(
+      new NextRequest("http://localhost:3005/api/profile/photo/some_photo_id", {
+        method: "PATCH",
+      })
+    );
+    assert(
+      publicProxyGet.status !== 401 &&
+        unauthCollectionProxyGet.status === 401 &&
+        unauthPatchProxy.status === 401,
+      "Proxy delegates individual photo GET to backend handler while blocking unauthenticated collection/mutation calls"
+    );
+
+    const ts18 = Date.now();
+    const hash18 = await bcrypt.hash("test12345", 10);
+    const futureTime18 = new Date(Date.now() + 120_000);
+    function makeSuite18Png(width: number, height: number, padBytes = 4096): Buffer {
+      const buf = Buffer.alloc(33 + padBytes, 0);
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0);
+      buf.writeUInt32BE(13, 8);
+      buf.write("IHDR", 12, "ascii");
+      buf.writeUInt32BE(width, 16);
+      buf.writeUInt32BE(height, 20);
+      buf[24] = 8;
+      buf[25] = 2;
+      return buf;
+    }
+    const validPng18 = await validateProfilePhotoBuffer(
+      makeSuite18Png(180, 220, 4096),
+      "everyone-primary.png"
+    );
+    const validSecPng18 = await validateProfilePhotoBuffer(
+      makeSuite18Png(190, 230, 4096),
+      "everyone-private.png"
+    );
+    assert(
+      validPng18.ok === true && validSecPng18.ok === true,
+      "Synthetic primary and private PNG fixtures validated cleanly"
+    );
+    const created18Ids: string[] = [];
+
+    try {
+      const publicUser = await prisma.user.create({
+        data: {
+          email: `vis18.everyone.${ts18}@example.com`,
+          phone: `9618${String(ts18).slice(-6)}`,
+          fullName: "Public Photo Member",
+          dateOfBirth: new Date("1995-07-12T00:00:00Z"),
+          gender: "FEMALE",
+          passwordHash: hash18,
+          role: "USER",
+          status: "ACTIVE",
+          isEmailVerified: true,
+          profile: {
+            create: {
+              district: "Budgam",
+              maritalStatus: "NEVER_MARRIED",
+              height: 164,
+              highestEducation: "Postgraduate",
+              profession: "Teacher / Professor",
+              fathersOccupation: "SECRET_FATHER_JOB_18",
+              bio: "SECRET_BIO_18",
+              profileStatus: "PUBLISHED",
+              photoVisibility: "EVERYONE",
+              createdAt: futureTime18,
+            },
+          },
+        },
+        select: { id: true, phone: true, email: true, profile: { select: { id: true } } },
+      });
+      created18Ids.push(publicUser.id);
+      const pubProfileId = publicUser.profile!.id;
+
+      const pubPrimaryPhoto = await prisma.profilePhoto.create({
+        data: {
+          profileId: pubProfileId,
+          url: "/api/profile/photo/pending",
+          imageData: validPng18.ok ? validPng18.imageData : "",
+          mimeType: "image/png",
+          fileName: "everyone-primary.png",
+          sizeBytes: 4096,
+          width: 180,
+          height: 220,
+          isPrimary: true,
+          isApproved: true,
+        },
+      });
+      const primaryVersionUrl = `/api/profile/photo/${pubPrimaryPhoto.id}?v=${ts18}`;
+      await prisma.profilePhoto.update({
+        where: { id: pubPrimaryPhoto.id },
+        data: { url: primaryVersionUrl },
+      });
+
+      const pubSecondaryPhoto = await prisma.profilePhoto.create({
+        data: {
+          profileId: pubProfileId,
+          url: "/api/profile/photo/pending",
+          imageData: validSecPng18.ok ? validSecPng18.imageData : "",
+          mimeType: "image/png",
+          fileName: "everyone-private.png",
+          sizeBytes: 4096,
+          width: 190,
+          height: 230,
+          isPrimary: false,
+          isApproved: true,
+        },
+      });
+      await prisma.profilePhoto.update({
+        where: { id: pubSecondaryPhoto.id },
+        data: { url: `/api/profile/photo/${pubSecondaryPhoto.id}?v=${ts18}` },
+      });
+
+      // 1. Validate profileUpdateSchema accepts EVERYONE and persists cleanly
+      const parsedVis = profileUpdateSchema.parse({ photoVisibility: "EVERYONE" });
+      assert(
+        parsedVis.photoVisibility === "EVERYONE",
+        "profileUpdateSchema accepts 'EVERYONE' photoVisibility"
+      );
+
+      // 2. Guest Home Page & Discover show primary photo for EVERYONE without leaking private fields or secondary photo
+      const [guestHome, guestDiscover, lockedDetail] = await Promise.all([
+        getHomePageDataForViewer(null),
+        getDiscoverPageData({ district: "Budgam" }),
+        getProfileDetailPageData(pubProfileId),
+      ]);
+      const guestHomeCard = guestHome.find((c) => c.id === pubProfileId);
+      const guestDiscoverCard = guestDiscover.items.find(
+        (i) => i.profile.id === pubProfileId
+      );
+      const detailDump = JSON.stringify(lockedDetail);
+      assert(
+        guestHomeCard?.photoLocked === false &&
+          guestHomeCard.primaryPhotoUrl === primaryVersionUrl &&
+          guestDiscoverCard?.profile.primaryPhotoUrl === primaryVersionUrl &&
+          lockedDetail?.accessGranted === false &&
+          !detailDump.includes("SECRET_FATHER_JOB_18") &&
+          !detailDump.includes("SECRET_BIO_18") &&
+          !detailDump.includes(publicUser.phone || "") &&
+          !detailDump.includes(publicUser.email),
+        "Visible to Everyone shows primary photo on Home and Find Your Matches to guests while keeping full profile, phone, email, and family info locked"
+      );
+
+      // 3. Direct image GET allows public primary photo (200) but blocks private secondary photo (401)
+      const guestPrimaryImgRes = await profilePhotoByIdGet(
+        new NextRequest(`http://localhost:3005${primaryVersionUrl}`, { method: "GET" }),
+        { params: Promise.resolve({ id: pubPrimaryPhoto.id }) }
+      );
+      const guestSecondaryImgRes = await profilePhotoByIdGet(
+        new NextRequest(`http://localhost:3005/api/profile/photo/${pubSecondaryPhoto.id}`, {
+          method: "GET",
+        }),
+        { params: Promise.resolve({ id: pubSecondaryPhoto.id }) }
+      );
+      assert(
+        guestPrimaryImgRes.status === 200 &&
+          guestPrimaryImgRes.headers.get("content-type") === "image/png" &&
+          Boolean(guestPrimaryImgRes.headers.get("cache-control")?.includes("no-store")) &&
+          guestSecondaryImgRes.status === 401,
+        "GET /api/profile/photo/[id] serves public primary photo (200 no-store) to guests and blocks secondary private photo (401)"
+      );
+
+      // 4. Switching from EVERYONE to BLURRED/ALL_MEMBERS/CONNECTED_ONLY immediately revokes guest access
+      for (const nextVisibility of ["ALL_MEMBERS", "CONNECTED_ONLY", "BLURRED"] as const) {
+        await updateOwnEditableProfile(
+          publicUser.id,
+          profileUpdateSchema.parse({ photoVisibility: nextVisibility })
+        );
+        const [revokedHome, revokedDiscover, revokedStream] = await Promise.all([
+          getHomePageDataForViewer(null),
+          getDiscoverPageData({ district: "Budgam" }),
+          profilePhotoByIdGet(
+            new NextRequest(`http://localhost:3005${primaryVersionUrl}`, { method: "GET" }),
+            { params: Promise.resolve({ id: pubPrimaryPhoto.id }) }
+          ),
+        ]);
+        const homeCardAfter = revokedHome.find((c) => c.id === pubProfileId);
+        const discoverCardAfter = revokedDiscover.items.find(
+          (i) => i.profile.id === pubProfileId
+        );
+        assert(
+          homeCardAfter?.photoLocked === true &&
+            homeCardAfter.primaryPhotoUrl === null &&
+            discoverCardAfter?.profile.primaryPhotoUrl === null &&
+            revokedStream.status === 401,
+          `Changing visibility from EVERYONE to ${nextVisibility} immediately revokes public photo access across Home, Discover, and photo API`
+        );
+      }
+
+      // 5. Verify Wizard and Settings UI include all 4 options
+      const wizSrc18 = readFileSync(
+        join(process.cwd(), "frontend/views/dashboard/ProfileWizardView.tsx"),
+        "utf8"
+      );
+      const settingsSrc18 = readFileSync(
+        join(process.cwd(), "frontend/views/dashboard/SettingsClient.tsx"),
+        "utf8"
+      );
+      assert(
+        wizSrc18.includes("PHOTO_VISIBILITY_OPTIONS") &&
+          settingsSrc18.includes("PHOTO_VISIBILITY_OPTIONS"),
+        "Both ProfileWizardView and SettingsClient render shared 4-option PHOTO_VISIBILITY_OPTIONS including Visible to Everyone"
+      );
+    } finally {
+      await prisma.user.deleteMany({ where: { id: { in: created18Ids } } });
     }
   }
 

@@ -254,9 +254,14 @@ export function canViewerSeeProfilePhoto(params: {
   isUnlocked: boolean;
   isMutual: boolean;
   photoVisibility?: string | null;
+  isPrimaryPhoto?: boolean;
 }): boolean {
   if (params.isBlocked) return false;
   if (params.isSelf || params.isAdmin || params.isMutual) return true;
+  if (params.photoVisibility === "EVERYONE") {
+    // Public setting exposes ONLY the single primary profile photo on public/discovery cards unless unlocked.
+    return params.isPrimaryPhoto !== false || params.isUnlocked;
+  }
   if (!params.isUnlocked) return false;
   return (params.photoVisibility || "ALL_MEMBERS") === "ALL_MEMBERS";
 }

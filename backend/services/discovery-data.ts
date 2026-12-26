@@ -229,7 +229,26 @@ export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
     session && (ADMIN_ROLES as readonly string[]).includes(session.role)
   );
   const unlockedIdList = Array.from(unlockedProfileIds);
-  const shouldFetchPhotos = isAdmin || unlockedIdList.length > 0;
+
+  const photoOrClauses: Array<Record<string, unknown>> = [
+    {
+      isPrimary: true,
+      profile: {
+        photoVisibility: "EVERYONE",
+        profileStatus: "PUBLISHED",
+      },
+    },
+  ];
+  if (isAdmin) {
+    photoOrClauses.push({});
+  } else {
+    if (unlockedIdList.length > 0) {
+      photoOrClauses.push({ profileId: { in: unlockedIdList } });
+    }
+    if (session) {
+      photoOrClauses.push({ profile: { userId: session.userId } });
+    }
+  }
 
   const [profiles, authorizedPhotos, unlockedMatches, unlockedAcceptedInterests] = await Promise.all([
     prisma.matrimonialProfile.findMany({
@@ -249,16 +268,14 @@ export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
       },
       orderBy: { createdAt: "desc" },
     }),
-    shouldFetchPhotos
-      ? prisma.profilePhoto.findMany({
-          where: {
-            ...(isAdmin ? {} : { profileId: { in: unlockedIdList } }),
-            isApproved: true,
-          },
-          select: { profileId: true, url: true },
-          orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
-        })
-      : Promise.resolve([]),
+    prisma.profilePhoto.findMany({
+      where: {
+        isApproved: true,
+        OR: photoOrClauses,
+      },
+      select: { profileId: true, url: true, isPrimary: true },
+      orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+    }),
     session && unlockedIdList.length > 0
       ? prisma.match.findMany({
           where: {
@@ -287,10 +304,13 @@ export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
     }
   }
 
-  const primaryUnlockedPhotoByProfile = new Map<string, string>();
+  const primaryPhotoByProfile = new Map<string, { url: string; isPrimary: boolean }>();
   for (const photo of authorizedPhotos) {
-    if (!primaryUnlockedPhotoByProfile.has(photo.profileId)) {
-      primaryUnlockedPhotoByProfile.set(photo.profileId, photo.url);
+    if (!primaryPhotoByProfile.has(photo.profileId)) {
+      primaryPhotoByProfile.set(photo.profileId, {
+        url: photo.url,
+        isPrimary: photo.isPrimary,
+      });
     }
   }
 
@@ -308,6 +328,7 @@ export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
       const isUnlocked = unlockedProfileIds.has(p.id);
       const isSelf = session?.userId === p.userId;
       const isMutual = mutualPartnerUserIds.has(p.userId);
+      const matchedPhoto = primaryPhotoByProfile.get(p.id);
       const canShowPhoto = canViewerSeeProfilePhoto({
         isSelf,
         isAdmin,
@@ -315,6 +336,7 @@ export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
         isUnlocked,
         isMutual,
         photoVisibility: p.photoVisibility,
+        isPrimaryPhoto: matchedPhoto?.isPrimary ?? false,
       });
 
       return {
@@ -322,7 +344,7 @@ export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
           id: p.id,
           userId: p.userId,
           district: p.district,
-          primaryPhotoUrl: canShowPhoto ? primaryUnlockedPhotoByProfile.get(p.id) || null : null,
+          primaryPhotoUrl: canShowPhoto ? matchedPhoto?.url || null : null,
           user: {
             id: p.user.id,
             fullName: p.user.fullName,
@@ -587,7 +609,8 @@ export async function getProfileDetailPageData(id: string) {
     isOwnProfile ||
     isAdmin ||
     isMutualMatch ||
-    profile.photoVisibility === "ALL_MEMBERS";
+    profile.photoVisibility === "ALL_MEMBERS" ||
+    profile.photoVisibility === "EVERYONE";
 
   const sanitizedProfile = canViewClearPhotos
     ? profile

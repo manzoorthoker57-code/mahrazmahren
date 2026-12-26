@@ -29,6 +29,7 @@ import {
   MARITAL_STATUSES,
   CREATED_BY_OPTIONS,
   INCOME_RANGES,
+  PHOTO_VISIBILITY_OPTIONS,
 } from "@frontend/lib/constants";
 import {
   ANY_DISTRICT_OPTION,
@@ -1871,15 +1872,11 @@ export default function ProfileWizardPage({
                     }
                     className="w-full p-2.5 bg-white border border-stone-300 rounded-xl font-medium"
                   >
-                    <option value="ALL_MEMBERS">
-                      Visible to Unlocked &amp; Authorized Members
-                    </option>
-                    <option value="CONNECTED_ONLY">
-                      Only Mutually Accepted Matches
-                    </option>
-                    <option value="BLURRED">
-                      Hidden until Mutual Match Consent
-                    </option>
+                    {PHOTO_VISIBILITY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
 

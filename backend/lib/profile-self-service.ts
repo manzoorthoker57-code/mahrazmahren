@@ -1,5 +1,6 @@
 import { prisma } from "@backend/lib/prisma";
 import { parseStrictUtcDate } from "@backend/lib/register-handler";
+import { revalidateProfilePhotoPaths } from "@backend/lib/photo-security";
 import type { ProfileUpdateInput } from "@backend/lib/profile-validation";
 import {
   ANY_DISTRICT_OPTION,
@@ -289,6 +290,10 @@ export async function updateOwnEditableProfile(
       prisma.matrimonialProfile.upsert(profileUpsertArgs),
     ]);
 
+    if (body.photoVisibility !== undefined) {
+      revalidateProfilePhotoPaths(updatedProfile.id);
+    }
+
     return {
       updatedUser,
       updatedProfile: {
@@ -299,6 +304,9 @@ export async function updateOwnEditableProfile(
   }
 
   const updatedProfile = await prisma.matrimonialProfile.upsert(profileUpsertArgs);
+  if (body.photoVisibility !== undefined) {
+    revalidateProfilePhotoPaths(updatedProfile.id);
+  }
   return {
     updatedUser: existingUser,
     updatedProfile: {

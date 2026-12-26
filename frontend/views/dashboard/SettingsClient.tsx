@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiClient } from "@frontend/lib/api-client";
 import { BRAND_NAME } from "@frontend/lib/brand";
+import { PHOTO_VISIBILITY_OPTIONS } from "@frontend/lib/constants";
 import {
   Lock,
   Download,
@@ -60,6 +61,7 @@ export function SettingsClient({ user }: SettingsClientProps) {
 
       if (res.ok) {
         setSavedSuccess(true);
+        router.refresh();
         setTimeout(() => setSavedSuccess(false), 3000);
       }
     } finally {
@@ -156,9 +158,11 @@ export function SettingsClient({ user }: SettingsClientProps) {
               onChange={(e) => setPhotoVisibility(e.target.value)}
               className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl font-medium outline-hidden"
             >
-              <option value="ALL_MEMBERS">Visible to All Authenticated Members</option>
-              <option value="CONNECTED_ONLY">Only Mutually Accepted Matches</option>
-              <option value="BLURRED">Blurred until explicit consent</option>
+              {PHOTO_VISIBILITY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
             </select>
           </div>
 
