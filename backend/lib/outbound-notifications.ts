@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
 import { BRAND_NAME } from "@frontend/lib/brand";
 
-export const DEFAULT_SUPER_ADMIN_EMAIL = "manzoorthoker57@gmail.com";
+export const DEFAULT_SUPER_ADMIN_EMAIL = "manzoorthoker1@gmail.com";
 export const DEFAULT_ADMIN_PHONES = ["7006251055", "6006319966"] as const;
 
 export interface OutboundEmailPayload {
@@ -112,7 +112,8 @@ export function getAppBaseUrl(): string {
 }
 
 export function getSuperAdminEmail(): string {
-  const configured = process.env.ADMIN_ALERT_EMAIL?.trim();
+  const configured =
+    process.env.ADMIN_EMAIL?.trim() || process.env.ADMIN_ALERT_EMAIL?.trim();
   if (configured && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(configured)) {
     return configured.toLowerCase();
   }
@@ -187,19 +188,20 @@ export function getEmailProviderConfig(): EmailProviderConfig {
   }
 
   if (isRealEnvValue(gmailUser) && isRealEnvValue(gmailPass)) {
+    const normalizedAppPass = gmailPass.replace(/\s+/g, "");
     return {
       configured: true,
       provider: "SMTP",
       fromAddress: isRealEnvValue(emailFrom)
         ? emailFrom
-        : `${BRAND_NAME} <${gmailUser}>`,
+        : `${BRAND_NAME} <${gmailUser.trim()}>`,
       missingVars: [],
       smtp: {
         host: "smtp.gmail.com",
         port: 465,
         secure: true,
-        user: gmailUser,
-        pass: gmailPass,
+        user: gmailUser.trim(),
+        pass: normalizedAppPass,
       },
     };
   }
@@ -227,14 +229,23 @@ export function getEmailProviderConfig(): EmailProviderConfig {
     };
   }
 
+  const specificMissing: string[] = [];
+  if (isRealEnvValue(gmailUser) && !isRealEnvValue(gmailPass)) {
+    specificMissing.push("GMAIL_APP_PASSWORD");
+  } else if (!isRealEnvValue(gmailUser) && isRealEnvValue(gmailPass)) {
+    specificMissing.push("GMAIL_USER");
+  } else {
+    specificMissing.push(
+      "GMAIL_USER & GMAIL_APP_PASSWORD (or SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, EMAIL_FROM)",
+      "or RESEND_API_KEY & EMAIL_FROM"
+    );
+  }
+
   return {
     configured: false,
     provider: "NONE",
     fromAddress: `${BRAND_NAME} <notifications@kashmirvivah.local>`,
-    missingVars: [
-      "GMAIL_USER & GMAIL_APP_PASSWORD (or SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, EMAIL_FROM)",
-      "or RESEND_API_KEY & EMAIL_FROM",
-    ],
+    missingVars: specificMissing,
   };
 }
 
@@ -1140,12 +1151,70 @@ export async function notifyPaymentSubmission(input: {
   transactionReference: string;
 }) {
   const appOrigin = getAppBaseUrl();
+  const adminEmail = getSuperAdminEmail();
   const paymentsUrl = `${appOrigin}/admin?tab=payments`;
+  const submittedAt = new Date().toLocaleString("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Kolkata",
+  });
+
+  const emailSubject = `New Payment Submitted for Verification – ${BRAND_NAME}`;
+  const text = [
+    `A member submitted a package payment awaiting verification on ${BRAND_NAME}:`,
+    `Member: ${input.userName} (${input.userEmail})`,
+    `Package: ${input.packageName} (${input.creditsRequested} profile credits)`,
+    `Amount: ₹${input.amountInr}`,
+    `Payment Method: ${input.paymentMethod}`,
+    `UTR / Reference: ${input.transactionReference}`,
+    `Status: Pending Verification`,
+    `Submitted At: ${submittedAt} IST`,
+    ``,
+    `Verify payment in Admin Panel: ${paymentsUrl}`,
+  ].join("\n");
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#102a20;border:1px solid #d6d3d1;border-radius:12px;overflow:hidden;">
+      <div style="background:#0A2A1E;color:#FEF3C7;padding:18px 24px;">
+        <h2 style="margin:0;font-size:18px;">New Payment Submitted – ${escapeHtml(BRAND_NAME)}</h2>
+      </div>
+      <div style="padding:20px 24px;background:#ffffff;font-size:14px;line-height:1.6;">
+        <p>A package purchase payment requires administrative verification:</p>
+        <table style="width:100%;border-collapse:collapse;margin:12px 0;">
+          <tr><td style="padding:6px 0;color:#57534e;width:155px;"><strong>Member:</strong></td><td>${escapeHtml(input.userName)} (${escapeHtml(input.userEmail)})</td></tr>
+          <tr><td style="padding:6px 0;color:#57534e;"><strong>Package:</strong></td><td>${escapeHtml(input.packageName)} (${input.creditsRequested} credits)</td></tr>
+          <tr><td style="padding:6px 0;color:#57534e;"><strong>Amount:</strong></td><td><strong>₹${input.amountInr}</strong></td></tr>
+          <tr><td style="padding:6px 0;color:#57534e;"><strong>Method:</strong></td><td>${escapeHtml(input.paymentMethod)}</td></tr>
+          <tr><td style="padding:6px 0;color:#57534e;"><strong>UTR / Reference:</strong></td><td>${escapeHtml(input.transactionReference)}</td></tr>
+          <tr><td style="padding:6px 0;color:#57534e;"><strong>Status:</strong></td><td><strong>Pending Verification</strong></td></tr>
+          <tr><td style="padding:6px 0;color:#57534e;"><strong>Submitted At:</strong></td><td>${escapeHtml(submittedAt)} IST</td></tr>
+        </table>
+        <p style="margin-top:18px;">
+          <a href="${escapeHtml(paymentsUrl)}" style="display:inline-block;background:#0A2A1E;color:#FDE68A;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:bold;">
+            Review Payment in Admin Panel
+          </a>
+        </p>
+      </div>
+    </div>
+  `;
+
   const smsText = `${BRAND_NAME}: Payment ₹${input.amountInr} (${input.packageName}, ${input.paymentMethod}) submitted by ${input.userName} [Ref: ${input.transactionReference}]. Verify: ${paymentsUrl}`;
 
-  return dispatchAdminMobileNotifications({
-    eventKeyPrefix: `mobile:payment:${input.paymentId}:${input.submissionRevisionKey}`,
-    eventType: "PAYMENT_SUBMITTED",
-    message: smsText,
-  });
+  const [emailResult, mobileResults] = await Promise.all([
+    dispatchEmailNotification({
+      eventKey: `email:payment:${input.paymentId}:${input.submissionRevisionKey}`,
+      eventType: "PAYMENT_SUBMITTED",
+      to: adminEmail,
+      subject: emailSubject,
+      text,
+      html,
+    }),
+    dispatchAdminMobileNotifications({
+      eventKeyPrefix: `mobile:payment:${input.paymentId}:${input.submissionRevisionKey}`,
+      eventType: "PAYMENT_SUBMITTED",
+      message: smsText,
+    }),
+  ]);
+
+  return { emailResult, mobileResults };
 }

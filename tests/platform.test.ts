@@ -3334,6 +3334,7 @@ async function runTests() {
         `email:admin_msg:${msgEventId}`,
         `mobile:admin_msg:${msgEventId}:7006251055`,
         `mobile:admin_msg:${msgEventId}:6006319966`,
+        `email:payment:${payId}:v1`,
         `mobile:payment:${payId}:v1:7006251055`,
         `mobile:payment:${payId}:v1:6006319966`
       );
@@ -3356,16 +3357,23 @@ async function runTests() {
         paymentMethod: "PhonePe QR",
         transactionReference: `UTR${ts19}`,
       });
+      const payEmailRecord = sentEmails.find(
+        (e) => e.eventKey === `email:payment:${payId}:v1`
+      );
       const summary19 = getNotificationProviderSummary();
       const expectedMobileStatus = summary19.mobile.configured
         ? "SENT"
         : "SKIPPED_UNCONFIGURED";
       assert(
-        indepRes.emailResult.status === "SENT" &&
+        DEFAULT_SUPER_ADMIN_EMAIL === "manzoorthoker1@gmail.com" &&
+          indepRes.emailResult.status === "SENT" &&
           indepRes.mobileResults.every((r) => r.status === expectedMobileStatus) &&
-          payRes.every((r) => r.status === expectedMobileStatus) &&
+          payRes.emailResult.status === "SENT" &&
+          Boolean(payEmailRecord?.subject.includes("New Payment Submitted for Verification")) &&
+          Boolean(payEmailRecord?.text.includes(`UTR${ts19}`)) &&
+          payRes.mobileResults.every((r) => r.status === expectedMobileStatus) &&
           DEFAULT_ADMIN_PHONES.length === 2,
-        "Email delivery runs independently and unconfigured SMS/WhatsApp honestly records SKIPPED_UNCONFIGURED"
+        "Admin email (manzoorthoker1@gmail.com) & payment email alerts work independently while unconfigured SMS/WhatsApp records SKIPPED_UNCONFIGURED"
       );
 
       // Verify UI forms include Father's Name and Mother's Name
