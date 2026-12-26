@@ -213,6 +213,18 @@ export function AdminUserDetailsModal({
                       <span className="font-semibold text-emerald-950">{profile.familyType}</span>
                     </div>
                     <div className="flex justify-between">
+                      <span className="text-stone-500">Father&apos;s Name:</span>
+                      <span className="font-semibold text-emerald-950">
+                        {profile.fathersName || "Not supplied"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-stone-500">Mother&apos;s Name:</span>
+                      <span className="font-semibold text-emerald-950">
+                        {profile.mothersName || "Not supplied"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
                       <span className="text-stone-500">Father&apos;s Occupation:</span>
                       <span className="font-semibold text-emerald-950">
                         {profile.fathersOccupation || "Not supplied"}

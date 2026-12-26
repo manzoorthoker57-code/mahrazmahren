@@ -1,11 +1,16 @@
 import { z } from "zod";
 import { prisma } from "@backend/lib/prisma";
 import {
+  ADMIN_ROLES,
   jsonError,
   jsonSuccess,
   parseSafeJsonObject,
   withApiAuth,
 } from "@backend/lib/api-auth";
+import {
+  notifyAdminInquiryOrMessage,
+  scheduleBackgroundNotification,
+} from "@backend/lib/outbound-notifications";
 
 const messageSchema = z
   .object({
@@ -37,14 +42,21 @@ export const POST = withApiAuth<{ params: Promise<{ id: string }> }>(
       return jsonError("No recipient found in conversation.", 400);
     }
 
-    const isBlocked = await prisma.block.findFirst({
-      where: {
-        OR: [
-          { blockerId: session.userId, blockedId: otherParticipant.userId },
-          { blockerId: otherParticipant.userId, blockedId: session.userId },
-        ],
-      },
-    });
+    const [isBlocked, recipientUser] = await Promise.all([
+      prisma.block.findFirst({
+        where: {
+          OR: [
+            { blockerId: session.userId, blockedId: otherParticipant.userId },
+            { blockerId: otherParticipant.userId, blockedId: session.userId },
+          ],
+        },
+        select: { id: true },
+      }),
+      prisma.user.findUnique({
+        where: { id: otherParticipant.userId },
+        select: { role: true },
+      }),
+    ]);
 
     if (isBlocked) {
       return jsonError("Communication is disabled due to a block preference.", 403);
@@ -72,6 +84,24 @@ export const POST = withApiAuth<{ params: Promise<{ id: string }> }>(
         },
       }),
     ]);
+
+    const recipientIsAdmin =
+      recipientUser && (ADMIN_ROLES as readonly string[]).includes(recipientUser.role);
+    const senderIsAdmin = (ADMIN_ROLES as readonly string[]).includes(session.role);
+    if (recipientIsAdmin && !senderIsAdmin) {
+      scheduleBackgroundNotification(() =>
+        notifyAdminInquiryOrMessage({
+          sourceType: "DIRECT_MESSAGE",
+          eventId: message.id,
+          senderName: session.fullName,
+          senderContact: session.email,
+          subject: "Important Member Message to Administration",
+          previewText: content,
+          createdAt: message.createdAt,
+          adminPath: `/dashboard/messages?conversationId=${id}`,
+        })
+      );
+    }
 
     return jsonSuccess({ success: true, message });
   },

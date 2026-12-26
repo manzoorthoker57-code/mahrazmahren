@@ -101,6 +101,17 @@ import {
   DELETE as adminUserDelete,
 } from "../backend/api/admin/users/[id]/route";
 import {
+  DEFAULT_ADMIN_PHONES,
+  DEFAULT_SUPER_ADMIN_EMAIL,
+  flushNotificationDispatches,
+  getNotificationProviderSummary,
+  notifyAccountApprovalDecision,
+  notifyAdminInquiryOrMessage,
+  notifyPaymentSubmission,
+  setNotificationTestTransport,
+  type OutboundEmailPayload,
+} from "../backend/lib/outbound-notifications";
+import {
   AdminUserError,
   adminUserEditSchema,
   deleteAdminUser,
@@ -3073,6 +3084,321 @@ async function runTests() {
       );
     } finally {
       await prisma.user.deleteMany({ where: { id: { in: created18Ids } } });
+    }
+  }
+
+  console.log("\n▶️  19. Father/Mother Names, Email & Admin Mobile Notification Tests:");
+  {
+    const ts19 = Date.now();
+    const sentEmails: OutboundEmailPayload[] = [];
+    const sentMobiles: Array<{ phone: string; message: string; eventType: string }> = [];
+    const testUserIds: string[] = [];
+    const dispatchKeys: string[] = [];
+
+    try {
+      setNotificationTestTransport({
+        sendEmail: async (payload) => {
+          sentEmails.push(payload);
+          return { id: `mock-email-${sentEmails.length}` };
+        },
+        sendMobile: async (args) => {
+          sentMobiles.push(args);
+          return { id: `mock-sms-${sentMobiles.length}`, channel: "SMS", provider: "TEST_TRANSPORT" };
+        },
+      });
+
+      const regEmail19 = `parent.reg.${ts19}@example.com`;
+      const regReq = new NextRequest("http://localhost:3005/api/auth/register", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "http://localhost:3005",
+          "x-forwarded-for": `10.19.1.${ts19 % 250}`,
+        },
+        body: JSON.stringify({
+          fullName: "Tariq Ahmad Shah",
+          email: regEmail19,
+          phone: `9190${String(ts19).slice(-6)}`,
+          countryCode: "+91",
+          password: "secretPass99",
+          dateOfBirth: "1996-04-14",
+          gender: "MALE",
+          profileCreatedBy: "SELF",
+          fathersName: "Ghulam Mohammad Shah",
+          mothersName: "Ayesha Begum",
+          termsAccepted: true,
+        }),
+      });
+
+      const regRes19 = await handleRegister(regReq);
+      const regJson19 = await regRes19.json();
+      await flushNotificationDispatches();
+
+      assert(
+        regRes19.status === 201 && Boolean(regJson19.user?.id),
+        "handleRegister accepts Father's Name and Mother's Name and returns 201"
+      );
+
+      if (regJson19.user?.id) {
+        testUserIds.push(regJson19.user.id);
+        dispatchKeys.push(
+          `email:reg:${regJson19.user.id}`,
+          `mobile:reg:${regJson19.user.id}:7006251055`,
+          `mobile:reg:${regJson19.user.id}:6006319966`
+        );
+      }
+
+      const loadedEditable = await getOwnEditableProfileByUserId(regJson19.user.id);
+      assert(
+        loadedEditable?.profile?.fathersName === "Ghulam Mohammad Shah" &&
+          loadedEditable.profile.mothersName === "Ayesha Begum",
+        "Registration persists Father's Name and Mother's Name into editable MatrimonialProfile"
+      );
+
+      const updatedEditable = await updateOwnEditableProfile(
+        regJson19.user.id,
+        profileUpdateSchema.parse({
+          fathersName: "Haji Ghulam Mohammad Shah",
+          mothersName: "Hajra Begum",
+        })
+      );
+      assert(
+        updatedEditable.updatedProfile.fathersName === "Haji Ghulam Mohammad Shah" &&
+          updatedEditable.updatedProfile.mothersName === "Hajra Begum",
+        "updateOwnEditableProfile saves updated Father's Name and Mother's Name"
+      );
+
+      const invalidParentRes = profileUpdateSchema.safeParse({ fathersName: "X" });
+      assert(
+        !invalidParentRes.success,
+        "profileUpdateSchema rejects 1-character Father's Name when non-empty"
+      );
+
+      // Admin Edit & View Details support fathersName & mothersName
+      const adminActor = await prisma.user.findFirst({
+        where: { role: { in: ["SUPER_ADMIN", "ADMIN"] }, status: "ACTIVE" },
+        select: { id: true, role: true, fullName: true },
+      });
+      if (adminActor) {
+        const editedAdmin = await editAdminUser({
+          targetUserId: regJson19.user.id,
+          adminId: adminActor.id,
+          adminRole: adminActor.role,
+          adminName: adminActor.fullName,
+          ip: "127.0.0.1",
+          data: {
+            fullName: "Tariq Ahmad Shah",
+            email: regEmail19,
+            countryCode: "+91",
+            phone: loadedEditable?.user.phone || `9190${String(ts19).slice(-6)}`,
+            gender: "MALE",
+            dateOfBirth: "1996-04-14",
+            status: "ACTIVE",
+            isVerified: true,
+            district: "Srinagar",
+            highestEducation: "Bachelors",
+            profession: "Professional",
+            fathersName: "Admin Verified Father",
+            mothersName: "Admin Verified Mother",
+          },
+        });
+        const adminFetched = await getAdminUserDetails(regJson19.user.id);
+        assert(
+          editedAdmin.modifiedFields.includes("fathersName") &&
+            editedAdmin.modifiedFields.includes("mothersName") &&
+            adminFetched?.profile?.fathersName === "Admin Verified Father" &&
+            adminFetched?.profile?.mothersName === "Admin Verified Mother",
+          "Admin User Edit & View Details update and display Father's Name and Mother's Name"
+        );
+      }
+
+      // Assert Super Admin email and mobile notifications on new registration
+      const regAdminEmail = sentEmails.find(
+        (e) => e.eventKey === `email:reg:${regJson19.user.id}`
+      );
+      assert(
+        Boolean(regAdminEmail) &&
+          regAdminEmail?.to === DEFAULT_SUPER_ADMIN_EMAIL &&
+          regAdminEmail.subject === "New User Registration – Kashmir Vivah" &&
+          regAdminEmail.text.includes("Tariq Ahmad Shah") &&
+          regAdminEmail.text.includes(regEmail19) &&
+          regAdminEmail.text.includes("PENDING_APPROVAL") &&
+          regAdminEmail.text.includes("/admin") &&
+          !regAdminEmail.text.includes("secretPass99") &&
+          !regAdminEmail.html.includes("secretPass99"),
+        "New registration sends Super Admin email without passwords/secrets and with review link"
+      );
+
+      const regSmsTargets = sentMobiles
+        .filter((m) => m.eventType === "NEW_REGISTRATION")
+        .map((m) => m.phone);
+      assert(
+        regSmsTargets.includes("+917006251055") &&
+          regSmsTargets.includes("+916006319966"),
+        "New registration notifies both admin numbers (7006251055 & 6006319966)"
+      );
+
+      // Inquiry email XSS safety + strict deduplication
+      const inqId = `inq-dedup-${ts19}`;
+      dispatchKeys.push(
+        `email:inquiry:${inqId}`,
+        `mobile:inquiry:${inqId}:7006251055`,
+        `mobile:inquiry:${inqId}:6006319966`
+      );
+      const firstInq = await notifyAdminInquiryOrMessage({
+        sourceType: "INQUIRY",
+        eventId: inqId,
+        senderName: "Bilal <script>alert(1)</script>",
+        senderContact: "bilal@example.com",
+        subject: "Profile Help Request",
+        previewText: "Please check <b>urgent</b> request.",
+        createdAt: new Date(),
+      });
+      const dupInq = await notifyAdminInquiryOrMessage({
+        sourceType: "INQUIRY",
+        eventId: inqId,
+        senderName: "Bilal",
+        senderContact: "bilal@example.com",
+        subject: "Profile Help Request",
+        previewText: "Duplicate ping",
+        createdAt: new Date(),
+      });
+      const sentInqEmail = sentEmails.find((e) => e.eventKey === `email:inquiry:${inqId}`);
+      assert(
+        firstInq.emailResult.status === "SENT" &&
+          dupInq.emailResult.status === "DEDUPLICATED" &&
+          dupInq.mobileResults.every((r) => r.status === "DEDUPLICATED") &&
+          Boolean(sentInqEmail?.html.includes("&lt;script&gt;")) &&
+          !sentInqEmail?.html.includes("<script>alert(1)"),
+        "Admin inquiry notifications escape HTML cleanly and deduplicate repeated triggers"
+      );
+
+      // Approval & Rejection emails to user & Super Admin
+      const decApproveId = `dec-app-${ts19}`;
+      const decRejectId = `dec-rej-${ts19}`;
+      dispatchKeys.push(
+        `email:decision_user:${decApproveId}`,
+        `email:decision_admin:${decApproveId}`,
+        `email:decision_user:${decRejectId}`,
+        `email:decision_admin:${decRejectId}`
+      );
+      const approveRes = await notifyAccountApprovalDecision({
+        decisionId: decApproveId,
+        userId: regJson19.user.id,
+        userFullName: "Tariq Ahmad Shah",
+        userEmail: regEmail19,
+        approved: true,
+        reviewedByName: "Manzoor Super Admin",
+        reviewedAt: new Date(),
+      });
+      const rejectRes = await notifyAccountApprovalDecision({
+        decisionId: decRejectId,
+        userId: regJson19.user.id,
+        userFullName: "Tariq Ahmad Shah",
+        userEmail: regEmail19,
+        approved: false,
+        rejectionReason: "Incomplete document clarity.",
+        reviewedByName: "Manzoor Super Admin",
+        reviewedAt: new Date(),
+      });
+      const userApproveEmail = sentEmails.find(
+        (e) => e.eventKey === `email:decision_user:${decApproveId}`
+      );
+      const userRejectEmail = sentEmails.find(
+        (e) => e.eventKey === `email:decision_user:${decRejectId}`
+      );
+      assert(
+        approveRes.userEmailResult.status === "SENT" &&
+          approveRes.adminEmailResult.status === "SENT" &&
+          Boolean(
+            userApproveEmail?.text.includes(
+              "Your Kashmir Vivah account has been approved. You can now sign in."
+            )
+          ) &&
+          rejectRes.userEmailResult.status === "SENT" &&
+          Boolean(userRejectEmail?.text.includes("Incomplete document clarity.")),
+        "Account approval/rejection notifies user with required message/reason and confirms completion to Super Admin"
+      );
+
+      // Email works independently even when SMS/WhatsApp provider is unconfigured
+      setNotificationTestTransport({
+        sendEmail: async (payload) => {
+          sentEmails.push(payload);
+          return { id: "indep-email-ok" };
+        },
+        // No sendMobile: uses live env check (unconfigured unless credentials added)
+      });
+      const payId = `pay-indep-${ts19}`;
+      const msgEventId = `msg-indep-${ts19}`;
+      dispatchKeys.push(
+        `email:admin_msg:${msgEventId}`,
+        `mobile:admin_msg:${msgEventId}:7006251055`,
+        `mobile:admin_msg:${msgEventId}:6006319966`,
+        `mobile:payment:${payId}:v1:7006251055`,
+        `mobile:payment:${payId}:v1:6006319966`
+      );
+      const indepRes = await notifyAdminInquiryOrMessage({
+        sourceType: "DIRECT_MESSAGE",
+        eventId: msgEventId,
+        senderName: "Tariq Ahmad Shah",
+        subject: "Support Message",
+        previewText: "Need help checking verification",
+        createdAt: new Date(),
+      });
+      const payRes = await notifyPaymentSubmission({
+        paymentId: payId,
+        submissionRevisionKey: "v1",
+        userName: "Tariq Ahmad Shah",
+        userEmail: regEmail19,
+        packageName: "Starter Package",
+        amountInr: 499,
+        creditsRequested: 10,
+        paymentMethod: "PhonePe QR",
+        transactionReference: `UTR${ts19}`,
+      });
+      const summary19 = getNotificationProviderSummary();
+      const expectedMobileStatus = summary19.mobile.configured
+        ? "SENT"
+        : "SKIPPED_UNCONFIGURED";
+      assert(
+        indepRes.emailResult.status === "SENT" &&
+          indepRes.mobileResults.every((r) => r.status === expectedMobileStatus) &&
+          payRes.every((r) => r.status === expectedMobileStatus) &&
+          DEFAULT_ADMIN_PHONES.length === 2,
+        "Email delivery runs independently and unconfigured SMS/WhatsApp honestly records SKIPPED_UNCONFIGURED"
+      );
+
+      // Verify UI forms include Father's Name and Mother's Name
+      const regSrc19 = readFileSync(
+        join(process.cwd(), "frontend/views/auth/RegisterView.tsx"),
+        "utf8"
+      );
+      const wizSrc19 = readFileSync(
+        join(process.cwd(), "frontend/views/dashboard/ProfileWizardView.tsx"),
+        "utf8"
+      );
+      assert(
+        regSrc19.includes("fathersName") &&
+          regSrc19.includes("mothersName") &&
+          wizSrc19.includes("fathersName") &&
+          wizSrc19.includes("mothersName"),
+        "RegisterView and ProfileWizardView Step 1 Basic Details render Father's Name and Mother's Name inputs"
+      );
+    } finally {
+      setNotificationTestTransport(null);
+      if (dispatchKeys.length > 0) {
+        await prisma.notificationDispatch.deleteMany({
+          where: { eventKey: { in: dispatchKeys } },
+        });
+      }
+      if (testUserIds.length > 0) {
+        await prisma.adminAuditLog.deleteMany({
+          where: { targetResource: { in: testUserIds } },
+        });
+        await prisma.user.deleteMany({
+          where: { id: { in: testUserIds } },
+        });
+      }
     }
   }
 

@@ -7,11 +7,16 @@ import {
 } from "@backend/lib/payment-security";
 import {
   BANK_TRANSFER_DETAILS,
+  PAYMENT_METHOD_LABELS,
   PROFILE_ACCESS_CURRENCY,
   getAuthoritativeRecipientForMethod,
   getProfileAccessPackageBySlug,
   type PaymentMethodValue,
 } from "@frontend/lib/payment-config";
+import {
+  notifyPaymentSubmission,
+  scheduleBackgroundNotification,
+} from "@backend/lib/outbound-notifications";
 
 function serializePackagePayment(payment: {
   id: string;
@@ -355,6 +360,20 @@ export const POST = withApiAuth(
 
         return record;
       });
+
+      scheduleBackgroundNotification(() =>
+        notifyPaymentSubmission({
+          paymentId: payment.id,
+          submissionRevisionKey: String(payment.updatedAt.getTime()),
+          userName: session.fullName,
+          userEmail: session.email,
+          packageName: payment.packageName,
+          amountInr: payment.amount,
+          creditsRequested: payment.creditsRequested,
+          paymentMethod: PAYMENT_METHOD_LABELS[paymentMethod] || paymentMethod,
+          transactionReference: payment.transactionReference,
+        })
+      );
 
       return jsonSuccess(
         {

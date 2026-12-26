@@ -1,5 +1,6 @@
 import { prisma, SAFE_PHOTO_SELECT } from "@backend/lib/prisma";
 import { getSession } from "@backend/lib/auth";
+import { getNotificationProviderSummary } from "@backend/lib/outbound-notifications";
 
 export async function getAdminPageData() {
   const session = await getSession();
@@ -93,6 +94,8 @@ export async function getAdminPageData() {
             height: true,
             headline: true,
             familyType: true,
+            fathersName: true,
+            mothersName: true,
             fathersOccupation: true,
             mothersOccupation: true,
             siblingsDetails: true,
@@ -227,5 +230,6 @@ export async function getAdminPageData() {
       ...p,
       screenshotUrl: `/api/payments/package-purchase/${p.id}/screenshot`,
     })),
+    notificationSummary: getNotificationProviderSummary(),
   };
 }

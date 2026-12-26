@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiClient } from "@frontend/lib/api-client";
@@ -46,10 +46,13 @@ export default function RegisterView() {
     dateOfBirth: "1998-05-15",
     gender: "FEMALE",
     profileCreatedBy: "SELF",
+    fathersName: "",
+    mothersName: "",
     termsAccepted: true,
   });
 
   const [loading, setLoading] = useState(false);
+  const submitLockRef = useRef(false);
   const [error, setError] = useState("");
   const [submittedRequest, setSubmittedRequest] = useState<{
     fullName: string;
@@ -74,6 +77,8 @@ export default function RegisterView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     setLoading(true);
     setError("");
 
@@ -82,6 +87,7 @@ export default function RegisterView() {
       setError(msg);
       toast.error(msg);
       setLoading(false);
+      submitLockRef.current = false;
       return;
     }
 
@@ -90,11 +96,17 @@ export default function RegisterView() {
       setError(msg);
       toast.error(msg);
       setLoading(false);
+      submitLockRef.current = false;
       return;
     }
 
     try {
-      const res = await apiClient.post<RegisterResponseData>("/api/auth/register", formData);
+      const payload = {
+        ...formData,
+        fathersName: formData.fathersName.trim(),
+        mothersName: formData.mothersName.trim(),
+      };
+      const res = await apiClient.post<RegisterResponseData>("/api/auth/register", payload);
       if (!res.ok) {
         setError(res.error || "Failed to register.");
         return;
@@ -115,6 +127,7 @@ export default function RegisterView() {
       router.refresh();
     } finally {
       setLoading(false);
+      submitLockRef.current = false;
     }
   };
 
@@ -346,6 +359,50 @@ export default function RegisterView() {
               {currentAge < 18 && (
                 <p className="text-[11px] text-red-600 mt-1">Must be at least 18 years old.</p>
               )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="register-fathers-name"
+                className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5"
+              >
+                Father&apos;s Name
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
+                <input
+                  id="register-fathers-name"
+                  type="text"
+                  maxLength={80}
+                  value={formData.fathersName}
+                  onChange={(e) => setFormData({ ...formData, fathersName: e.target.value })}
+                  placeholder="Father's full name"
+                  className="w-full pl-10 pr-3 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 focus:bg-white outline-hidden"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="register-mothers-name"
+                className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5"
+              >
+                Mother&apos;s Name
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
+                <input
+                  id="register-mothers-name"
+                  type="text"
+                  maxLength={80}
+                  value={formData.mothersName}
+                  onChange={(e) => setFormData({ ...formData, mothersName: e.target.value })}
+                  placeholder="Mother's full name"
+                  className="w-full pl-10 pr-3 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 focus:bg-white outline-hidden"
+                />
+              </div>
             </div>
           </div>
 

@@ -46,6 +46,8 @@ export function AdminEditUserModal({
     profileStatus: "PUBLISHED",
     headline: "",
     familyType: "NUCLEAR",
+    fathersName: "",
+    mothersName: "",
     fathersOccupation: "",
     mothersOccupation: "",
     siblingsDetails: "",
@@ -83,6 +85,8 @@ export function AdminEditUserModal({
           profileStatus: p?.profileStatus || "PUBLISHED",
           headline: p?.headline || "",
           familyType: p?.familyType || "NUCLEAR",
+          fathersName: p?.fathersName || "",
+          mothersName: p?.mothersName || "",
           fathersOccupation: p?.fathersOccupation || "",
           mothersOccupation: p?.mothersOccupation || "",
           siblingsDetails: p?.siblingsDetails || "",
@@ -123,6 +127,8 @@ export function AdminEditUserModal({
           profileStatus: form.profileStatus,
           headline: form.headline,
           familyType: form.familyType,
+          fathersName: form.fathersName,
+          mothersName: form.mothersName,
           fathersOccupation: form.fathersOccupation,
           mothersOccupation: form.mothersOccupation,
           siblingsDetails: form.siblingsDetails,
@@ -429,6 +435,30 @@ export function AdminEditUserModal({
                     <option value="NUCLEAR">Nuclear Family</option>
                     <option value="JOINT">Joint Family</option>
                   </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold uppercase tracking-wider text-stone-600 mb-1">
+                    Father&apos;s Name
+                  </label>
+                  <input
+                    type="text"
+                    value={form.fathersName}
+                    onChange={(e) => setForm({ ...form, fathersName: e.target.value })}
+                    className="w-full p-2.5 bg-stone-50 border border-stone-300 rounded-xl"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold uppercase tracking-wider text-stone-600 mb-1">
+                    Mother&apos;s Name
+                  </label>
+                  <input
+                    type="text"
+                    value={form.mothersName}
+                    onChange={(e) => setForm({ ...form, mothersName: e.target.value })}
+                    className="w-full p-2.5 bg-stone-50 border border-stone-300 rounded-xl"
+                  />
                 </div>
 
                 <div>

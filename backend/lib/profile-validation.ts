@@ -25,6 +25,19 @@ const optionalTrimmedString = (max: number) =>
     z.string().trim().max(max).optional()
   );
 
+const optionalParentName = (label: string) =>
+  z.preprocess(
+    (val) => (val === null || val === undefined ? undefined : String(val).trim()),
+    z
+      .string()
+      .refine(
+        (val) => val === "" || (val.length >= 2 && NAME_REGEX.test(val)),
+        `${label} must be at least 2 valid letters if provided.`
+      )
+      .refine((val) => val.length <= 100, `${label} must not exceed 100 characters.`)
+      .optional()
+  );
+
 const optionalBoundedInt = (min: number, max: number) =>
   z.preprocess(
     (val) => (val === null || val === undefined || val === "" ? undefined : val),
@@ -251,6 +264,8 @@ export const profileUpdateSchema = z.object({
   incomePrivate: optionalBoolean(),
   workLocation: optionalTrimmedString(150),
   familyType: optionalTrimmedString(100),
+  fathersName: optionalParentName("Father's name"),
+  mothersName: optionalParentName("Mother's name"),
   fathersOccupation: optionalTrimmedString(200),
   mothersOccupation: optionalTrimmedString(200),
   siblingsDetails: optionalTrimmedString(500),

@@ -39,16 +39,17 @@ export async function createSession(user: { id: string; email: string; role: str
 
   const expires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-  // Store session in DB
-  await prisma.session.create({
-    data: {
-      sessionToken: token,
-      userId: user.id,
-      expires,
-    },
-  });
-
-  const cookieStore = await cookies();
+  // Store session in DB and resolve request cookies concurrently to minimize login latency
+  const [, cookieStore] = await Promise.all([
+    prisma.session.create({
+      data: {
+        sessionToken: token,
+        userId: user.id,
+        expires,
+      },
+    }),
+    cookies(),
+  ]);
   cookieStore.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

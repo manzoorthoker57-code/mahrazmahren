@@ -13,10 +13,29 @@ import {
   jsonError,
   parseSafeJsonObject,
 } from "@backend/lib/api-auth";
+import {
+  notifyNewUserRegistration,
+  scheduleBackgroundNotification,
+} from "@backend/lib/outbound-notifications";
 
 const MAX_BODY_BYTES = 8192;
-const BCRYPT_ROUNDS = 12;
+const BCRYPT_ROUNDS = 10;
 export const NAME_REGEX = /^[\p{L}\p{M}\s.'-]+$/u;
+
+const optionalParentNameSchema = (label: string) =>
+  z.preprocess(
+    (val) => {
+      if (val === null || val === undefined) return undefined;
+      const trimmed = String(val).trim();
+      return trimmed === "" ? undefined : trimmed;
+    },
+    z
+      .string()
+      .min(2, `${label} must be at least 2 characters`)
+      .max(80, `${label} must not exceed 80 characters`)
+      .regex(NAME_REGEX, `${label} contains unsupported characters`)
+      .optional()
+  );
 const COUNTRY_REGEX = /^[\p{L}\p{M}\s.,()'&-]+$/u;
 export const COUNTRY_CODE_REGEX = /^\+\d{1,4}$/;
 export const PHONE_DIGITS_REGEX = /^\d{7,15}$/;
@@ -97,6 +116,8 @@ export const registerSchema = z
     profileCreatedBy: z
       .enum(["SELF", "PARENT", "SIBLING", "GUARDIAN", "RELATIVE"])
       .default("SELF"),
+    fathersName: optionalParentNameSchema("Father's name"),
+    mothersName: optionalParentNameSchema("Mother's name"),
     termsAccepted: z.literal(true, {
       message: "You must accept the Terms of Service and Privacy Policy",
     }),
@@ -140,14 +161,6 @@ export async function handleRegister(req: Request): Promise<NextResponse> {
       );
     }
 
-    const registrationSetting = await prisma.platformSetting.findUnique({
-      where: { key: "registration_open" },
-      select: { value: true },
-    });
-    if (registrationSetting?.value === "false") {
-      return jsonError("New member registrations are currently paused.", 403);
-    }
-
     const dob = parseStrictUtcDate(validated.dateOfBirth);
     if (!dob || dob.getTime() > Date.now()) {
       return jsonError("Please enter a valid past date of birth.", 400);
@@ -166,10 +179,28 @@ export async function handleRegister(req: Request): Promise<NextResponse> {
 
     // Always hash before checking existence so timing does not leak registered emails.
     const passwordHash = await bcrypt.hash(validated.password, BCRYPT_ROUNDS);
-    const existing = await prisma.user.findUnique({
-      where: { email: validated.email },
-      select: { id: true },
-    });
+    const [registrationSetting, existing, primaryAdmin] = await Promise.all([
+      prisma.platformSetting.findUnique({
+        where: { key: "registration_open" },
+        select: { value: true },
+      }),
+      prisma.user.findUnique({
+        where: { email: validated.email },
+        select: { id: true },
+      }),
+      prisma.user.findFirst({
+        where: {
+          role: { in: ["SUPER_ADMIN", "ADMIN"] },
+          status: "ACTIVE",
+        },
+        orderBy: { createdAt: "asc" },
+        select: { id: true },
+      }),
+    ]);
+
+    if (registrationSetting?.value === "false") {
+      return jsonError("New member registrations are currently paused.", 403);
+    }
 
     if (existing) {
       return jsonError(
@@ -181,15 +212,6 @@ export async function handleRegister(req: Request): Promise<NextResponse> {
     const userAgent = req.headers.get("user-agent")?.slice(0, 255) || null;
     const verificationToken = crypto.randomBytes(32).toString("hex");
     const verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-    const primaryAdmin = await prisma.user.findFirst({
-      where: {
-        role: { in: ["SUPER_ADMIN", "ADMIN"] },
-        status: "ACTIVE",
-      },
-      orderBy: { createdAt: "asc" },
-      select: { id: true },
-    });
 
     const user = await prisma.$transaction(async (tx) => {
       const createdUser = await tx.user.create({
@@ -218,6 +240,8 @@ export async function handleRegister(req: Request): Promise<NextResponse> {
               district: "Srinagar",
               highestEducation: "Bachelors",
               profession: "Professional",
+              fathersName: validated.fathersName || null,
+              mothersName: validated.mothersName || null,
               profileStatus: "PENDING_REVIEW",
               completionPercentage: 30,
               partnerPreference: {
@@ -251,8 +275,12 @@ export async function handleRegister(req: Request): Promise<NextResponse> {
           id: true,
           email: true,
           fullName: true,
+          phone: true,
+          countryCode: true,
+          gender: true,
           role: true,
           status: true,
+          createdAt: true,
         },
       });
 
@@ -279,6 +307,18 @@ export async function handleRegister(req: Request): Promise<NextResponse> {
 
       return createdUser;
     });
+
+    scheduleBackgroundNotification(() =>
+      notifyNewUserRegistration({
+        userId: user.id,
+        fullName: user.fullName,
+        email: user.email,
+        mobile: `${user.countryCode} ${user.phone || ""}`.trim(),
+        gender: user.gender,
+        createdAt: user.createdAt,
+        approvalStatus: user.status,
+      })
+    );
 
     return NextResponse.json(
       {

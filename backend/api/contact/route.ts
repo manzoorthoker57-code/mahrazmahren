@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { prisma } from "@backend/lib/prisma";
 import { jsonSuccess, parseSafeJsonObject, withPublicApi } from "@backend/lib/api-auth";
+import {
+  notifyAdminInquiryOrMessage,
+  scheduleBackgroundNotification,
+} from "@backend/lib/outbound-notifications";
 
 const contactSchema = z
   .object({
@@ -31,6 +35,19 @@ export const POST = withPublicApi(
         status: "NEW",
       },
     });
+
+    scheduleBackgroundNotification(() =>
+      notifyAdminInquiryOrMessage({
+        sourceType: "INQUIRY",
+        eventId: inquiry.id,
+        senderName: inquiry.name,
+        senderContact: [inquiry.email, inquiry.phone].filter(Boolean).join(" / "),
+        subject: inquiry.subject,
+        previewText: inquiry.message,
+        createdAt: inquiry.createdAt,
+        adminPath: "/admin?tab=inquiries",
+      })
+    );
 
     return jsonSuccess({
       success: true,

@@ -14,6 +14,10 @@ import {
   editAdminUser,
   getAdminUserDetails,
 } from "@backend/lib/admin-user-service";
+import {
+  notifyAccountApprovalDecision,
+  scheduleBackgroundNotification,
+} from "@backend/lib/outbound-notifications";
 
 export const GET = withApiAuth<{ params: Promise<{ id: string }> }>(
   async (_req, { params }) => {
@@ -153,9 +157,13 @@ export const PUT = withApiAuth<{ params: Promise<{ id: string }> }>(
     }
 
     const isSignupDecision = approveSignup !== undefined || user.status === "PENDING_APPROVAL";
+    const isApprovalAction =
+      approveSignup === true || (isSignupDecision && targetStatus === "ACTIVE");
+    const isRejectionAction =
+      approveSignup === false || (isSignupDecision && targetStatus === "REJECTED") || targetStatus === "REJECTED";
 
-    await prisma.$transaction(async (tx) => {
-      if (approveSignup === true || (isSignupDecision && targetStatus === "ACTIVE")) {
+    const decisionRecord = await prisma.$transaction(async (tx) => {
+      if (isApprovalAction) {
         await tx.user.update({
           where: { id },
           data: {
@@ -176,13 +184,14 @@ export const PUT = withApiAuth<{ params: Promise<{ id: string }> }>(
           });
         }
 
-        await tx.moderationAction.create({
+        const modAction = await tx.moderationAction.create({
           data: {
             adminId: session.userId,
             targetUserId: id,
             actionType: "APPROVE_SIGNUP",
             details: `Signup verified and approved by ${session.fullName}`,
           },
+          select: { id: true, createdAt: true },
         });
 
         await tx.adminAuditLog.create({
@@ -205,10 +214,10 @@ export const PUT = withApiAuth<{ params: Promise<{ id: string }> }>(
             link: "/dashboard",
           },
         });
-        return;
+        return { id: modAction.id, approved: true, reason: null, at: modAction.createdAt };
       }
 
-      if (approveSignup === false || targetStatus === "REJECTED") {
+      if (isRejectionAction) {
         const cleanReason =
           rejectionReason || "Account verification requirements could not be confirmed.";
 
@@ -232,7 +241,7 @@ export const PUT = withApiAuth<{ params: Promise<{ id: string }> }>(
           });
         }
 
-        await tx.moderationAction.create({
+        const modAction = await tx.moderationAction.create({
           data: {
             adminId: session.userId,
             targetUserId: id,
@@ -240,6 +249,7 @@ export const PUT = withApiAuth<{ params: Promise<{ id: string }> }>(
             reason: cleanReason,
             details: `Signup declined by ${session.fullName}`,
           },
+          select: { id: true, createdAt: true },
         });
 
         await tx.adminAuditLog.create({
@@ -261,7 +271,7 @@ export const PUT = withApiAuth<{ params: Promise<{ id: string }> }>(
             link: "/contact",
           },
         });
-        return;
+        return { id: modAction.id, approved: false, reason: cleanReason, at: modAction.createdAt };
       }
 
       if (targetStatus) {
@@ -306,7 +316,24 @@ export const PUT = withApiAuth<{ params: Promise<{ id: string }> }>(
           },
         });
       }
+
+      return null;
     });
+
+    if (decisionRecord && user.status !== (decisionRecord.approved ? "ACTIVE" : "REJECTED")) {
+      scheduleBackgroundNotification(() =>
+        notifyAccountApprovalDecision({
+          decisionId: decisionRecord.id,
+          userId: user.id,
+          userFullName: user.fullName,
+          userEmail: user.email,
+          approved: decisionRecord.approved,
+          rejectionReason: decisionRecord.reason,
+          reviewedByName: session.fullName,
+          reviewedAt: decisionRecord.at,
+        })
+      );
+    }
 
     const message =
       approveSignup === true || (isSignupDecision && targetStatus === "ACTIVE")

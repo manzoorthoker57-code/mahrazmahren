@@ -80,6 +80,8 @@ export const adminUserEditSchema = z
       .optional(),
     headline: z.string().trim().max(200).optional().nullable(),
     familyType: z.string().trim().max(50).optional().nullable(),
+    fathersName: z.string().trim().max(100).optional().nullable(),
+    mothersName: z.string().trim().max(100).optional().nullable(),
     fathersOccupation: z.string().trim().max(200).optional().nullable(),
     mothersOccupation: z.string().trim().max(200).optional().nullable(),
     siblingsDetails: z.string().trim().max(500).optional().nullable(),
@@ -129,6 +131,8 @@ export async function getAdminUserDetails(userId: string) {
           annualIncome: true,
           incomePrivate: true,
           familyType: true,
+          fathersName: true,
+          mothersName: true,
           fathersOccupation: true,
           mothersOccupation: true,
           siblingsDetails: true,
@@ -359,6 +363,12 @@ export async function editAdminUser({
   if (data.familyType !== undefined) {
     checkDiff("familyType", prevProfile?.familyType, data.familyType);
   }
+  if (data.fathersName !== undefined) {
+    checkDiff("fathersName", prevProfile?.fathersName, data.fathersName);
+  }
+  if (data.mothersName !== undefined) {
+    checkDiff("mothersName", prevProfile?.mothersName, data.mothersName);
+  }
   if (data.fathersOccupation !== undefined) {
     checkDiff("fathersOccupation", prevProfile?.fathersOccupation, data.fathersOccupation);
   }
@@ -407,6 +417,8 @@ export async function editAdminUser({
         height: data.height || (data.gender === "MALE" ? 175 : 162),
         headline: data.headline || "Looking for a compatible partner",
         familyType: data.familyType || "NUCLEAR",
+        fathersName: data.fathersName || "",
+        mothersName: data.mothersName || "",
         fathersOccupation: data.fathersOccupation || "",
         mothersOccupation: data.mothersOccupation || "",
         siblingsDetails: data.siblingsDetails || "",
@@ -428,6 +440,8 @@ export async function editAdminUser({
         ...(data.familyType !== undefined && data.familyType
           ? { familyType: data.familyType }
           : {}),
+        ...(data.fathersName !== undefined ? { fathersName: data.fathersName ?? "" } : {}),
+        ...(data.mothersName !== undefined ? { mothersName: data.mothersName ?? "" } : {}),
         ...(data.fathersOccupation !== undefined
           ? { fathersOccupation: data.fathersOccupation ?? "" }
           : {}),

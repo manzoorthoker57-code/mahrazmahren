@@ -202,6 +202,22 @@ export function ProfileDetailView({
                 {profile.familyType} Family
               </span>
             </div>
+            {profile.fathersName && (
+              <div className="flex justify-between py-1 border-b border-stone-50">
+                <span className="text-stone-500">Father&apos;s Name:</span>
+                <span className="font-semibold text-emerald-950">
+                  {profile.fathersName}
+                </span>
+              </div>
+            )}
+            {profile.mothersName && (
+              <div className="flex justify-between py-1 border-b border-stone-50">
+                <span className="text-stone-500">Mother&apos;s Name:</span>
+                <span className="font-semibold text-emerald-950">
+                  {profile.mothersName}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between py-1 border-b border-stone-50">
               <span className="text-stone-500">Father&apos;s Occupation:</span>
               <span className="font-semibold text-emerald-950">

@@ -1,5 +1,6 @@
 import { BRAND_NAME } from "@frontend/lib/brand";
 import { AdminDashboardClient } from "./AdminDashboardClient";
+import type { getNotificationProviderSummary } from "@backend/lib/outbound-notifications";
 
 export function AdminView({
   officerName,
@@ -13,6 +14,7 @@ export function AdminView({
   auditLogsList,
   plansList,
   packagePaymentsList = [],
+  notificationSummary,
 }: {
   officerName: string;
   role: string;
@@ -34,6 +36,7 @@ export function AdminView({
   auditLogsList: any[];
   plansList: any[];
   packagePaymentsList?: any[];
+  notificationSummary?: ReturnType<typeof getNotificationProviderSummary>;
 }) {
   return (
     <div className="py-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 kv-animate-fade-up">
@@ -56,6 +59,66 @@ export function AdminView({
           </span>
         </div>
       </div>
+
+      {notificationSummary && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div
+            className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
+              notificationSummary.email.configured
+                ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+                : "bg-amber-50 border-amber-200 text-amber-950"
+            }`}
+          >
+            <div>
+              <p className="font-bold">
+                Admin Email Alerts ({notificationSummary.email.adminRecipient})
+              </p>
+              <p className="text-[11px] opacity-80">
+                {notificationSummary.email.configured
+                  ? `Active via ${notificationSummary.email.provider}`
+                  : `Not configured — add ${notificationSummary.email.missingVars[0]}`}
+              </p>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                notificationSummary.email.configured
+                  ? "bg-emerald-700 text-white"
+                  : "bg-amber-200 text-amber-950"
+              }`}
+            >
+              {notificationSummary.email.configured ? "Ready" : "Setup Required"}
+            </span>
+          </div>
+
+          <div
+            className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
+              notificationSummary.mobile.configured
+                ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+                : "bg-amber-50 border-amber-200 text-amber-950"
+            }`}
+          >
+            <div>
+              <p className="font-bold">
+                Admin Mobile SMS/WhatsApp ({notificationSummary.mobile.adminRecipients.join(", ")})
+              </p>
+              <p className="text-[11px] opacity-80">
+                {notificationSummary.mobile.configured
+                  ? `Active (${notificationSummary.mobile.channel} via ${notificationSummary.mobile.provider})`
+                  : `Not configured — add ${notificationSummary.mobile.missingVars[0]}`}
+              </p>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                notificationSummary.mobile.configured
+                  ? "bg-emerald-700 text-white"
+                  : "bg-amber-200 text-amber-950"
+              }`}
+            >
+              {notificationSummary.mobile.configured ? "Ready" : "Setup Required"}
+            </span>
+          </div>
+        </div>
+      )}
 
       <AdminDashboardClient
         metrics={metrics}

@@ -241,6 +241,8 @@ function buildInitialWizardFormData(
     incomePrivate: true,
     workLocation: "",
     familyType: "NUCLEAR",
+    fathersName: "",
+    mothersName: "",
     fathersOccupation: "",
     mothersOccupation: "",
     siblingsDetails: "",
@@ -367,6 +369,8 @@ export default function ProfileWizardPage({
       incomePrivate: Boolean(formData.incomePrivate),
       workLocation: formData.workLocation ?? "",
       familyType: formData.familyType ?? "NUCLEAR",
+      fathersName: formData.fathersName ?? "",
+      mothersName: formData.mothersName ?? "",
       fathersOccupation: formData.fathersOccupation ?? "",
       mothersOccupation: formData.mothersOccupation ?? "",
       siblingsDetails: formData.siblingsDetails ?? "",
@@ -974,6 +978,38 @@ export default function ProfileWizardPage({
                     setFormData({ ...formData, email: e.target.value })
                   }
                   placeholder="name@example.com"
+                  className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+                  Father&apos;s Name
+                </label>
+                <input
+                  type="text"
+                  value={formData.fathersName}
+                  onChange={(e) =>
+                    setFormData({ ...formData, fathersName: e.target.value })
+                  }
+                  placeholder="Enter father's full name"
+                  className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+                  Mother&apos;s Name
+                </label>
+                <input
+                  type="text"
+                  value={formData.mothersName}
+                  onChange={(e) =>
+                    setFormData({ ...formData, mothersName: e.target.value })
+                  }
+                  placeholder="Enter mother's full name"
                   className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
                 />
               </div>
