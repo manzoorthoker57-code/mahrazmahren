@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import jwt from "jsonwebtoken";
@@ -33,7 +34,7 @@ export async function createSession(user: { id: string; email: string; role: str
       fullName: user.fullName,
     },
     getJwtSecret(),
-    { expiresIn: "7d", algorithm: "HS256" }
+    { expiresIn: "7d", algorithm: "HS256", jwtid: crypto.randomUUID() }
   );
 
   const expires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);

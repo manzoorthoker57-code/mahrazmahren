@@ -3061,10 +3061,15 @@ async function runTests() {
         join(process.cwd(), "frontend/views/dashboard/SettingsClient.tsx"),
         "utf8"
       );
+      const authSrc18 = readFileSync(
+        join(process.cwd(), "backend/lib/auth.ts"),
+        "utf8"
+      );
       assert(
         wizSrc18.includes("PHOTO_VISIBILITY_OPTIONS") &&
-          settingsSrc18.includes("PHOTO_VISIBILITY_OPTIONS"),
-        "Both ProfileWizardView and SettingsClient render shared 4-option PHOTO_VISIBILITY_OPTIONS including Visible to Everyone"
+          settingsSrc18.includes("PHOTO_VISIBILITY_OPTIONS") &&
+          authSrc18.includes("jwtid: crypto.randomUUID()"),
+        "Both ProfileWizardView and SettingsClient render shared 4-option PHOTO_VISIBILITY_OPTIONS including Visible to Everyone, and auth issues unique jti tokens"
       );
     } finally {
       await prisma.user.deleteMany({ where: { id: { in: created18Ids } } });
