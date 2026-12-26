@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BrandLogo } from "../ui/BrandLogo";
+import { LogoutButton } from "./LogoutButton";
 import {
   Heart,
   MessageSquare,
@@ -12,7 +13,6 @@ import {
   Shield,
   Menu,
   X,
-  LogOut,
   Bell,
   Sparkles,
   Coins,
@@ -128,15 +128,14 @@ export function Navbar({ user }: NavbarProps) {
                   <span>{user.fullName.split(" ")[0]}</span>
                 </Link>
 
-                <form action="/api/auth/logout" method="POST">
-                  <button
-                    type="submit"
-                    className="p-2 text-stone-500 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
-                    title="Log out"
-                  >
-                    <LogOut className="w-4 h-4" />
-                  </button>
-                </form>
+                <Link
+                  href="/dashboard/profile/wizard"
+                  title="Edit My Profile"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-emerald-950 bg-amber-100/80 hover:bg-amber-200 border border-amber-300/70 transition-colors"
+                >
+                  Edit My Profile
+                </Link>
+                <LogoutButton />
               </div>
             ) : (
               <div className="flex items-center gap-3">
@@ -253,14 +252,16 @@ export function Navbar({ user }: NavbarProps) {
                     Admin Panel
                   </Link>
                 ) : null}
-                <form action="/api/auth/logout" method="POST">
-                  <button
-                    type="submit"
-                    className="w-full text-left px-3 py-2 font-medium text-red-700 hover:bg-red-50 rounded-md"
-                  >
-                    Log Out
-                  </button>
-                </form>
+                <Link
+                  href="/dashboard/profile/wizard"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="block px-3 py-2 font-medium text-emerald-950 bg-emerald-50 border border-emerald-200 rounded-md"
+                >
+                  Edit My Profile
+                </Link>
+                <div className="px-3">
+                  <LogoutButton variant="drawer" onLoggedOut={() => setMobileMenuOpen(false)} />
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3 pt-2">

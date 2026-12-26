@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, Suspense } from "react";
+import { useState, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiClient } from "@frontend/lib/api-client";
@@ -18,9 +18,11 @@ function ResetPasswordForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+  const submitLockRef = useRef(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
     if (!token) {
       const msg = "Missing or invalid reset token.";
       setError(msg);
@@ -34,6 +36,7 @@ function ResetPasswordForm() {
       return;
     }
 
+    submitLockRef.current = true;
     setLoading(true);
     setError("");
 
@@ -52,6 +55,7 @@ function ResetPasswordForm() {
       setSuccess(true);
     } finally {
       setLoading(false);
+      submitLockRef.current = false;
     }
   };
 

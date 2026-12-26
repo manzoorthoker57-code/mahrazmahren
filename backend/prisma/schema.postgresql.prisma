@@ -107,6 +107,9 @@ model User {
 
   @@index([status])
   @@index([role, status])
+  @@index([phone])
+  @@index([status, createdAt])
+  @@index([status, gender, dateOfBirth])
 }
 
 model Session {
@@ -118,6 +121,7 @@ model Session {
   createdAt    DateTime @default(now())
 
   @@index([userId])
+  @@index([userId, expires])
   @@index([expires])
 }
 
@@ -209,6 +213,8 @@ model MatrimonialProfile {
 
   @@index([profileStatus, district])
   @@index([profileStatus, createdAt])
+  @@index([profileStatus, highestEducation])
+  @@index([profileStatus, profession])
 }
 
 model ProfilePhoto {

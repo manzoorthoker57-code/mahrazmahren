@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiClient } from "@frontend/lib/api-client";
 import {
@@ -33,15 +34,33 @@ import {
   ANY_DISTRICT_OPTION,
   ANY_EDUCATION_OPTION,
   ANY_VILLAGE_OPTION,
+  EDITABLE_PROFILE_DISTRICTS,
   JK_DISTRICT_FILTER_OPTIONS,
   PREFERRED_EDUCATION_LEVELS,
   VILLAGES_BY_DISTRICT,
   getVillagesForDistrict,
   normalizeDistrictPreference,
+  normalizeEditableProfileDistrict,
   normalizeEducationPreference,
   normalizeVillagePreference,
 } from "@frontend/lib/jk-locations";
 import { SearchableSelect } from "@frontend/components/ui/SearchableSelect";
+
+export interface EditableWizardUser {
+  id: string;
+  email: string;
+  fullName: string;
+  dateOfBirth: string | Date;
+  gender: string;
+  phone?: string | null;
+  countryCode?: string | null;
+  currentCountry?: string | null;
+}
+
+interface ProfileWizardViewProps {
+  initialUser?: EditableWizardUser | null;
+  initialProfile?: Record<string, any> | null;
+}
 
 interface UploadedPhotoItem {
   id: string;
@@ -110,26 +129,101 @@ function readClientImageDimensions(file: File): Promise<{ width: number; height:
   });
 }
 
-export default function ProfileWizardPage() {
-  const router = useRouter();
-  const [step, setStep] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [uploadingPhotos, setUploadingPhotos] = useState(false);
-  const [savedMessage, setSavedMessage] = useState("");
-  const [photoError, setPhotoError] = useState("");
-  const [photoSuccess, setPhotoSuccess] = useState("");
+function toIsoDateInputValue(raw?: string | Date | null): string {
+  if (!raw) return "";
+  const d = raw instanceof Date ? raw : new Date(raw);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toISOString().slice(0, 10);
+}
 
-  const [photos, setPhotos] = useState<UploadedPhotoItem[]>([]);
-  const [pendingPreviews, setPendingPreviews] = useState<PendingPhotoPreview[]>([]);
-  const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
-  const [photoToDelete, setPhotoToDelete] = useState<UploadedPhotoItem | null>(null);
+function calculateAgeFromIso(dobStr: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dobStr)) return null;
+  const dob = new Date(`${dobStr}T00:00:00.000Z`);
+  if (Number.isNaN(dob.getTime())) return null;
+  const now = new Date();
+  let age = now.getUTCFullYear() - dob.getUTCFullYear();
+  const mDiff = now.getUTCMonth() - dob.getUTCMonth();
+  if (mDiff < 0 || (mDiff === 0 && now.getUTCDate() < dob.getUTCDate())) {
+    age--;
+  }
+  return age;
+}
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const replaceInputRef = useRef<HTMLInputElement>(null);
-  const pendingPreviewsRef = useRef<PendingPhotoPreview[]>([]);
+function replaceNullsWithEmptyStrings<T extends Record<string, any>>(obj: T): Partial<T> {
+  const cleaned: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== null && v !== undefined) {
+      cleaned[k] = v;
+    }
+  }
+  return cleaned as Partial<T>;
+}
 
-  const [formData, setFormData] = useState<any>({
+function replaceNullStringsForInputs(profile: Record<string, any>) {
+  const out: Record<string, any> = {};
+  const ignoredKeys = new Set([
+    "id",
+    "userId",
+    "user",
+    "photos",
+    "partnerPreference",
+    "createdAt",
+    "updatedAt",
+    "verifiedAt",
+    "profileStatus",
+    "rejectionReason",
+    "viewsCount",
+    "completionPercentage",
+    // Deprecated historical columns omitted from active 5-step editing
+    "state",
+    "city",
+    "nativePlace",
+    "community",
+    "motherTongue",
+    "languagesKnown",
+    "willingnessToRelocate",
+    "familyValues",
+    "diet",
+    "smoking",
+    "drinking",
+    "hobbies",
+    "religiousPractice",
+    "marriageIntentions",
+  ]);
+
+  for (const [key, val] of Object.entries(profile)) {
+    if (ignoredKeys.has(key)) continue;
+    out[key] = val === null ? "" : val;
+  }
+  return out;
+}
+
+function buildInitialWizardFormData(
+  user?: EditableWizardUser | null,
+  profile?: Record<string, any> | null
+) {
+  const effectiveUser = user || (profile?.user as EditableWizardUser | undefined) || null;
+  const cleanedProfile = profile ? replaceNullStringsForInputs(profile) : {};
+  const rawPref = profile?.partnerPreference
+    ? replaceNullsWithEmptyStrings(profile.partnerPreference)
+    : {};
+
+  const normalizedPrefDistrict = normalizeDistrictPreference(rawPref.districts);
+  const normalizedVillage = normalizeVillagePreference(
+    normalizedPrefDistrict,
+    rawPref.preferredVillage
+  );
+  const normalizedEducation = normalizeEducationPreference(rawPref.education);
+  const resolvedDistrict =
+    normalizeEditableProfileDistrict(cleanedProfile.district) || "Srinagar";
+
+  return {
+    fullName: effectiveUser?.fullName || "",
+    email: effectiveUser?.email || "",
+    countryCode: effectiveUser?.countryCode || "+91",
+    phone: effectiveUser?.phone || "",
+    dateOfBirth: toIsoDateInputValue(effectiveUser?.dateOfBirth),
+    gender: effectiveUser?.gender === "FEMALE" ? "FEMALE" : "MALE",
     profileCreatedBy: "SELF",
     headline: "Seeking a compatible Kashmiri life partner",
     bio: "",
@@ -153,20 +247,56 @@ export default function ProfileWizardPage() {
     familyContactPreference: "PARENTS",
     photoVisibility: "ALL_MEMBERS",
     contactVisibility: "ACCEPTED_ONLY",
+    ...cleanedProfile,
+    district: resolvedDistrict,
     partnerPreference: {
       minAge: 22,
       maxAge: 32,
       minHeight: 155,
       maxHeight: 185,
       maritalStatus: "NEVER_MARRIED",
-      districts: ANY_DISTRICT_OPTION,
-      preferredVillage: ANY_VILLAGE_OPTION,
-      education: ANY_EDUCATION_OPTION,
       profession: "Any",
       languages: "Kashmiri, Urdu",
       relocationPreference: "Within Kashmir",
+      ...rawPref,
+      districts: normalizedPrefDistrict,
+      preferredVillage: normalizedVillage,
+      education: normalizedEducation,
     },
-  });
+  };
+}
+
+export default function ProfileWizardPage({
+  initialUser = null,
+  initialProfile = null,
+}: ProfileWizardViewProps = {}) {
+  const router = useRouter();
+  const hasServerInitialData = Boolean(initialUser || initialProfile);
+  const [step, setStep] = useState(1);
+  const [loading, setLoading] = useState(!hasServerInitialData);
+  const [saving, setSaving] = useState(false);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [savedMessage, setSavedMessage] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [photoError, setPhotoError] = useState("");
+  const [photoSuccess, setPhotoSuccess] = useState("");
+  const isPublishedProfile = initialProfile?.profileStatus === "PUBLISHED";
+
+  const [photos, setPhotos] = useState<UploadedPhotoItem[]>(
+    Array.isArray(initialProfile?.photos) ? initialProfile.photos : []
+  );
+  const [pendingPreviews, setPendingPreviews] = useState<PendingPhotoPreview[]>([]);
+  const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
+  const [photoToDelete, setPhotoToDelete] = useState<UploadedPhotoItem | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const replaceInputRef = useRef<HTMLInputElement>(null);
+  const pendingPreviewsRef = useRef<PendingPhotoPreview[]>([]);
+  const saveLockRef = useRef(false);
+
+  const [formData, setFormData] = useState<any>(() =>
+    buildInitialWizardFormData(initialUser, initialProfile)
+  );
 
   useEffect(() => {
     pendingPreviewsRef.current = pendingPreviews;
@@ -181,86 +311,18 @@ export default function ProfileWizardPage() {
   }, []);
 
   useEffect(() => {
-    function replaceNullsWithEmptyStrings<T extends Record<string, any>>(obj: T): Partial<T> {
-      const cleaned: Record<string, any> = {};
-      for (const [k, v] of Object.entries(obj)) {
-        if (v !== null && v !== undefined) {
-          cleaned[k] = v;
-        }
-      }
-      return cleaned as Partial<T>;
-    }
-
-    function replaceNullStringsForInputs(profile: Record<string, any>) {
-      const out: Record<string, any> = {};
-      const ignoredKeys = new Set([
-        "id",
-        "userId",
-        "user",
-        "photos",
-        "partnerPreference",
-        "createdAt",
-        "updatedAt",
-        "verifiedAt",
-        "profileStatus",
-        "rejectionReason",
-        "viewsCount",
-        "completionPercentage",
-        // Deprecated historical columns omitted from active 5-step editing
-        "state",
-        "district",
-        "city",
-        "nativePlace",
-        "community",
-        "motherTongue",
-        "languagesKnown",
-        "willingnessToRelocate",
-        "familyValues",
-        "diet",
-        "smoking",
-        "drinking",
-        "hobbies",
-        "religiousPractice",
-        "marriageIntentions",
-      ]);
-
-      for (const [key, val] of Object.entries(profile)) {
-        if (ignoredKeys.has(key)) continue;
-        out[key] = val === null ? "" : val;
-      }
-      return out;
-    }
+    if (hasServerInitialData) return;
 
     async function loadProfile() {
       try {
-        const res = await apiClient.get<{ profile: any }>("/api/profile");
-        if (res.ok && res.data?.profile) {
+        const res = await apiClient.get<{ profile: any; user?: EditableWizardUser | null }>(
+          "/api/profile"
+        );
+        if (res.ok && res.data) {
           const profile = res.data.profile;
-          const cleanedProfile = replaceNullStringsForInputs(profile);
-          const rawPref = profile.partnerPreference
-            ? replaceNullsWithEmptyStrings(profile.partnerPreference)
-            : {};
-
-          const normalizedDistrict = normalizeDistrictPreference(rawPref.districts);
-          const normalizedVillage = normalizeVillagePreference(
-            normalizedDistrict,
-            rawPref.preferredVillage
-          );
-          const normalizedEducation = normalizeEducationPreference(rawPref.education);
-
-          setPhotos(Array.isArray(profile.photos) ? profile.photos : []);
-
-          setFormData((prev: any) => ({
-            ...prev,
-            ...cleanedProfile,
-            partnerPreference: {
-              ...prev.partnerPreference,
-              ...rawPref,
-              districts: normalizedDistrict,
-              preferredVillage: normalizedVillage,
-              education: normalizedEducation,
-            },
-          }));
+          const fetchedUser = res.data.user || profile?.user || null;
+          setPhotos(Array.isArray(profile?.photos) ? profile.photos : []);
+          setFormData(buildInitialWizardFormData(fetchedUser, profile));
         }
       } finally {
         setLoading(false);
@@ -268,18 +330,26 @@ export default function ProfileWizardPage() {
     }
 
     loadProfile();
-  }, [router]);
+  }, [hasServerInitialData, router]);
 
   const buildProfilePayload = () => {
     const pref = formData.partnerPreference || {};
-    const normalizedDistrict = normalizeDistrictPreference(pref.districts);
+    const normalizedPrefDistrict = normalizeDistrictPreference(pref.districts);
     const normalizedVillage = normalizeVillagePreference(
-      normalizedDistrict,
+      normalizedPrefDistrict,
       pref.preferredVillage
     );
     const normalizedEducation = normalizeEducationPreference(pref.education);
+    const cleanedPhone = String(formData.phone ?? "").replace(/[\s-]/g, "").trim();
 
     return {
+      ...(formData.fullName?.trim() ? { fullName: formData.fullName.trim() } : {}),
+      ...(formData.email?.trim() ? { email: formData.email.trim().toLowerCase() } : {}),
+      ...(formData.countryCode?.trim() ? { countryCode: formData.countryCode.trim() } : {}),
+      ...(cleanedPhone ? { phone: cleanedPhone } : {}),
+      ...(formData.dateOfBirth ? { dateOfBirth: formData.dateOfBirth } : {}),
+      ...(formData.gender ? { gender: formData.gender } : {}),
+      ...(formData.district ? { district: formData.district } : {}),
       profileCreatedBy: formData.profileCreatedBy || "SELF",
       headline: formData.headline ?? "",
       bio: formData.bio ?? "",
@@ -309,7 +379,7 @@ export default function ProfileWizardPage() {
         minHeight: pref.minHeight,
         maxHeight: pref.maxHeight,
         maritalStatus: pref.maritalStatus ?? "NEVER_MARRIED",
-        districts: normalizedDistrict,
+        districts: normalizedPrefDistrict,
         preferredVillage: normalizedVillage,
         education: normalizedEducation,
         profession: pref.profession ?? "",
@@ -317,6 +387,29 @@ export default function ProfileWizardPage() {
         relocationPreference: pref.relocationPreference ?? "",
       },
     };
+  };
+
+  const validateEditablePersonalFields = (): string | null => {
+    if (formData.fullName !== undefined && formData.fullName.trim().length < 2) {
+      return "Full name must be at least 2 characters.";
+    }
+    if (formData.email !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
+      return "Please enter a valid email address.";
+    }
+    const digits = String(formData.phone ?? "").replace(/[\s-]/g, "").trim();
+    if (digits && !/^\d{7,15}$/.test(digits)) {
+      return "Mobile number must contain 7 to 15 digits.";
+    }
+    if (formData.dateOfBirth) {
+      const age = calculateAgeFromIso(formData.dateOfBirth);
+      if (age === null || age < 18 || age > 100) {
+        return "You must be at least 18 years old with a valid date of birth.";
+      }
+    }
+    if (!normalizeEditableProfileDistrict(formData.district)) {
+      return "Please select a valid district or region.";
+    }
+    return null;
   };
 
   const handlePreferredDistrictChange = (nextDistrict: string) => {
@@ -644,6 +737,16 @@ export default function ProfileWizardPage() {
   };
 
   const saveCurrentStep = async (nextStep?: number, showToast = true) => {
+    if (saveLockRef.current) return false;
+    setSaveError("");
+    const validationErr = validateEditablePersonalFields();
+    if (validationErr) {
+      setSaveError(validationErr);
+      setStep(1);
+      return false;
+    }
+
+    saveLockRef.current = true;
     setSaving(true);
     setSavedMessage("");
 
@@ -658,18 +761,23 @@ export default function ProfileWizardPage() {
       });
 
       if (res.ok) {
-        setSavedMessage("Draft saved securely.");
-        setTimeout(() => setSavedMessage(""), 3000);
+        setSavedMessage("Changes saved securely.");
+        setTimeout(() => setSavedMessage(""), 3500);
+        router.refresh();
         if (nextStep) setStep(nextStep);
         return true;
+      } else {
+        setSaveError(res.error || "Unable to save profile changes.");
       }
       return false;
     } finally {
       setSaving(false);
+      saveLockRef.current = false;
     }
   };
 
   const handleFinalPublish = async () => {
+    if (saveLockRef.current) return;
     setSaving(true);
     try {
       const savedOk = await saveCurrentStep(undefined, false);
@@ -677,6 +785,7 @@ export default function ProfileWizardPage() {
       const res = await apiClient.post("/api/profile/publish");
       if (res.ok) {
         router.push("/dashboard?published=true");
+        router.refresh();
       }
     } finally {
       setSaving(false);
@@ -715,15 +824,26 @@ export default function ProfileWizardPage() {
       {/* Top Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-200 pb-6">
         <div>
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center gap-1 text-xs font-bold text-emerald-900 hover:text-amber-700 mb-2"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            Back to Dashboard
+          </Link>
+          <br />
           <span className="text-xs font-bold uppercase tracking-widest text-amber-700 bg-amber-100 px-3 py-1 rounded-full">
-            Matrimonial Profile Builder
+            Matrimonial Profile Editor
           </span>
           <h1 className="font-serif text-2xl sm:text-3xl font-bold text-emerald-950 mt-1">
-            Build Your Kashmiri Profile
+            Edit My Profile
           </h1>
+          <p className="text-xs text-stone-500 mt-0.5">
+            Update your personal details, education, family background, preferences, and photos anytime.
+          </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {savedMessage && (
             <span className="text-xs font-semibold text-emerald-800 bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200">
               {savedMessage}
@@ -731,15 +851,33 @@ export default function ProfileWizardPage() {
           )}
           <button
             type="button"
-            onClick={() => saveCurrentStep()}
+            onClick={() => saveCurrentStep(undefined, true)}
             disabled={saving || uploadingPhotos}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-stone-700 bg-white border border-stone-300 rounded-xl hover:bg-stone-50 transition-colors shadow-xs disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
             Save Draft
           </button>
+          <button
+            type="button"
+            onClick={() => saveCurrentStep(undefined, true)}
+            disabled={saving || uploadingPhotos}
+            className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-[#0F382A] hover:bg-[#164E3A] rounded-xl transition-colors shadow-sm disabled:opacity-50"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 text-amber-300" />
+            {saving ? "Saving..." : "Save Changes"}
+          </button>
         </div>
       </div>
+
+      {saveError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800"
+        >
+          {saveError}
+        </div>
+      )}
 
       {/* Wizard Progress Bar */}
       <div className="overflow-x-auto pb-2">
@@ -781,12 +919,154 @@ export default function ProfileWizardPage() {
 
       {/* Main Wizard Form Container */}
       <div className="bg-white p-6 sm:p-10 rounded-3xl border border-stone-200 shadow-sm space-y-6">
-        {/* STEP 1: BASIC DETAILS */}
+        {/* STEP 1: BASIC DETAILS & PERSONAL IDENTITY */}
         {step === 1 && (
           <div className="space-y-6">
-            <h2 className="font-serif text-xl font-bold text-emerald-950 border-b border-stone-100 pb-3">
-              Step 1: Basic Identity &amp; Overview
-            </h2>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-100 pb-3">
+              <h2 className="font-serif text-xl font-bold text-emerald-950">
+                Step 1: Personal Details &amp; Identity
+              </h2>
+              <button
+                type="button"
+                onClick={() => setStep(5)}
+                className="inline-flex items-center gap-2.5 self-start sm:self-auto px-3 py-1.5 rounded-xl bg-[#FAF7F0] hover:bg-amber-50 border border-amber-300/60 transition-colors text-xs font-bold text-emerald-950"
+              >
+                <img
+                  src={
+                    photos.find((p) => p.isPrimary)?.url ||
+                    photos[0]?.url ||
+                    DEFAULT_PROFILE_PLACEHOLDER
+                  }
+                  alt="Primary photo"
+                  className="w-6 h-6 rounded-full object-cover border border-amber-400"
+                />
+                <span>Change Profile Photo →</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formData.fullName}
+                  onChange={(e) =>
+                    setFormData({ ...formData, fullName: e.target.value })
+                  }
+                  placeholder="Enter your full name"
+                  className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+                  Email Address *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={formData.email}
+                  onChange={(e) =>
+                    setFormData({ ...formData, email: e.target.value })
+                  }
+                  placeholder="name@example.com"
+                  className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+                  Mobile Number *
+                </label>
+                <div className="flex gap-2">
+                  <select
+                    value={formData.countryCode}
+                    onChange={(e) =>
+                      setFormData({ ...formData, countryCode: e.target.value })
+                    }
+                    className="w-24 py-2.5 px-2 bg-stone-50 border border-stone-300 rounded-xl text-xs font-medium outline-hidden"
+                  >
+                    <option value="+91">+91 (IN)</option>
+                    <option value="+971">+971 (AE)</option>
+                    <option value="+44">+44 (UK)</option>
+                    <option value="+1">+1 (US)</option>
+                    <option value="+966">+966 (SA)</option>
+                  </select>
+                  <input
+                    type="tel"
+                    value={formData.phone}
+                    onChange={(e) =>
+                      setFormData({ ...formData, phone: e.target.value })
+                    }
+                    placeholder="94190XXXXX"
+                    className="flex-1 p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+                  Gender *
+                </label>
+                <select
+                  value={formData.gender}
+                  onChange={(e) =>
+                    setFormData({ ...formData, gender: e.target.value })
+                  }
+                  className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
+                >
+                  <option value="MALE">Male (Groom)</option>
+                  <option value="FEMALE">Female (Bride)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+                  Date of Birth *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={formData.dateOfBirth}
+                  onChange={(e) =>
+                    setFormData({ ...formData, dateOfBirth: e.target.value })
+                  }
+                  className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
+                />
+                {(() => {
+                  const age = calculateAgeFromIso(formData.dateOfBirth || "");
+                  if (age === null) return null;
+                  return age < 18 ? (
+                    <p className="text-[11px] text-rose-700 font-semibold mt-1">
+                      Must be at least 18 years old.
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-emerald-800 mt-1">
+                      Current age: {age} years
+                    </p>
+                  );
+                })()}
+              </div>
+
+              <SearchableSelect
+                id="profile-district-select"
+                label="Current District / Location *"
+                options={EDITABLE_PROFILE_DISTRICTS}
+                value={formData.district || "Srinagar"}
+                onChange={(nextDistrict) =>
+                  setFormData({ ...formData, district: nextDistrict })
+                }
+                placeholder="Srinagar"
+                searchPlaceholder="Search district or city..."
+              />
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -976,6 +1256,53 @@ export default function ProfileWizardPage() {
               </div>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+                  Education / Degree Specialization
+                </label>
+                <input
+                  type="text"
+                  value={formData.educationDetails}
+                  onChange={(e) =>
+                    setFormData({ ...formData, educationDetails: e.target.value })
+                  }
+                  placeholder="e.g. Computer Science, MBBS, Finance"
+                  className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+                  Employer / Organization
+                </label>
+                <input
+                  type="text"
+                  value={formData.employer}
+                  onChange={(e) =>
+                    setFormData({ ...formData, employer: e.target.value })
+                  }
+                  placeholder="e.g. JK Bank / SKIMS / Private Firm"
+                  className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+                  Work City / Country
+                </label>
+                <input
+                  type="text"
+                  value={formData.workLocation}
+                  onChange={(e) =>
+                    setFormData({ ...formData, workLocation: e.target.value })
+                  }
+                  placeholder="e.g. Srinagar / Bengaluru / Dubai"
+                  className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
+                />
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
@@ -1094,6 +1421,46 @@ export default function ProfileWizardPage() {
                   placeholder="e.g. 1 Elder Brother (Married), 1 Younger Sister"
                   className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
                 />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+                  Family Hometown / Locality
+                </label>
+                <input
+                  type="text"
+                  value={formData.familyLocation}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      familyLocation: e.target.value,
+                    })
+                  }
+                  placeholder="e.g. Lal Bazar, Srinagar / Sopore"
+                  className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
+                  Primary Family Contact
+                </label>
+                <select
+                  value={formData.familyContactPreference}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      familyContactPreference: e.target.value,
+                    })
+                  }
+                  className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
+                >
+                  <option value="PARENTS">Parents / Elders First</option>
+                  <option value="GUARDIAN">Appointed Wali / Guardian</option>
+                  <option value="SELF">Self Followed by Family</option>
+                </select>
               </div>
             </div>
           </div>
@@ -1547,10 +1914,10 @@ export default function ProfileWizardPage() {
         )}
 
         {/* Wizard Navigation Footer */}
-        <div className="pt-6 border-t border-stone-200 flex items-center justify-between">
+        <div className="pt-6 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            disabled={step === 1}
+            disabled={step === 1 || saving}
             onClick={() => setStep(step - 1)}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold text-stone-700 bg-stone-100 hover:bg-stone-200 rounded-xl disabled:opacity-40 transition-colors"
           >
@@ -1558,27 +1925,42 @@ export default function ProfileWizardPage() {
             Previous
           </button>
 
-          {step < TOTAL_WIZARD_STEPS ? (
-            <button
-              type="button"
-              disabled={saving || uploadingPhotos}
-              onClick={() => saveCurrentStep(step + 1)}
-              className="inline-flex items-center gap-1.5 px-6 py-2.5 text-xs font-bold text-white bg-[#0F382A] hover:bg-[#164E3A] rounded-xl shadow-md transition-all disabled:opacity-50"
-            >
-              Save &amp; Next Step
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={saving || uploadingPhotos}
-              onClick={handleFinalPublish}
-              className="inline-flex items-center gap-2 px-8 py-3 text-sm font-bold text-emerald-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-lg transition-transform transform hover:-translate-y-0.5 disabled:opacity-50"
-            >
-              <Sparkles className="w-4 h-4 text-emerald-950" />
-              Publish Profile Now
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {step < TOTAL_WIZARD_STEPS ? (
+              <button
+                type="button"
+                disabled={saving || uploadingPhotos}
+                onClick={() => saveCurrentStep(step + 1)}
+                className="inline-flex items-center gap-1.5 px-6 py-2.5 text-xs font-bold text-white bg-[#0F382A] hover:bg-[#164E3A] rounded-xl shadow-md transition-all disabled:opacity-50"
+              >
+                {saving ? "Saving..." : "Save & Next Step"}
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={saving || uploadingPhotos}
+                  onClick={() => saveCurrentStep(undefined, true)}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold text-white bg-[#0F382A] hover:bg-[#164E3A] rounded-xl shadow-sm transition-colors disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-amber-300" />
+                  {saving ? "Saving..." : "Save Changes"}
+                </button>
+                {!isPublishedProfile && (
+                  <button
+                    type="button"
+                    disabled={saving || uploadingPhotos}
+                    onClick={handleFinalPublish}
+                    className="inline-flex items-center gap-2 px-7 py-2.5 text-xs sm:text-sm font-bold text-emerald-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-lg transition-transform transform hover:-translate-y-0.5 disabled:opacity-50"
+                  >
+                    <Sparkles className="w-4 h-4 text-emerald-950" />
+                    Publish Profile Now
+                  </button>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </div>
 

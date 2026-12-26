@@ -1,11 +1,11 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import "@frontend/styles/globals.css";
 import { BRAND_MOTTO, BRAND_NAME, BRAND_TAGLINE, BRAND_URL } from "@frontend/lib/brand";
-import { Navbar } from "@frontend/components/layout/Navbar";
+import { LayoutHeader, LayoutMobileNav } from "@frontend/components/layout/LayoutChrome";
+import { NavbarShell } from "@frontend/components/layout/NavbarShell";
 import { Footer } from "@frontend/components/layout/Footer";
-import { MobileNav } from "@frontend/components/layout/MobileNav";
 import { Toaster } from "@frontend/components/ui/Toaster";
-import { getLayoutUserNavData } from "@backend/services/site-data";
 
 export const metadata: Metadata = {
   title: `${BRAND_NAME} — ${BRAND_TAGLINE} | Kashmiri Matrimonial`,
@@ -28,21 +28,23 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const userNavData = await getLayoutUserNavData();
-
   return (
     <html lang="en" className="h-full scroll-smooth">
       <body className="min-h-full flex flex-col bg-[#FAF8F5] text-[#14221B] selection:bg-amber-200 selection:text-emerald-950">
-        <Navbar user={userNavData} />
+        <Suspense fallback={<NavbarShell />}>
+          <LayoutHeader />
+        </Suspense>
         <Toaster />
         <main className="flex-1">{children}</main>
         <Footer />
-        <MobileNav user={userNavData} />
+        <Suspense fallback={null}>
+          <LayoutMobileNav />
+        </Suspense>
       </body>
     </html>
   );

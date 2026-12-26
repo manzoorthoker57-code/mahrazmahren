@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, Suspense } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiClient } from "@frontend/lib/api-client";
@@ -18,9 +18,17 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const submitLockRef = useRef(false);
+
+  useEffect(() => {
+    router.prefetch("/dashboard");
+    router.prefetch("/admin");
+  }, [router]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     setLoading(true);
     setError("");
 
@@ -36,14 +44,15 @@ function LoginForm() {
       }
 
       const role = res.data.user.role;
-      if (role === "ADMIN" || role === "SUPER_ADMIN" || role === "MODERATOR") {
-        router.push("/admin");
-      } else {
-        router.push("/dashboard");
-      }
+      const target =
+        role === "ADMIN" || role === "SUPER_ADMIN" || role === "MODERATOR"
+          ? "/admin"
+          : "/dashboard";
+      router.replace(target);
       router.refresh();
     } finally {
       setLoading(false);
+      submitLockRef.current = false;
     }
   };
 

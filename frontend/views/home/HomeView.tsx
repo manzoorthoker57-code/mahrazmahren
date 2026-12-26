@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BRAND_NAME, BRAND_TAGLINE } from "@frontend/lib/brand";
+import { getDefaultProfilePlaceholder } from "@frontend/lib/constants";
 import {
   Sparkles,
   ShieldCheck,
@@ -22,7 +23,9 @@ export function HomeView({
     id: string;
     userId: string;
     district: string;
-    user: { id: string; fullName: string };
+    primaryPhotoUrl?: string | null;
+    photoLocked?: boolean;
+    user: { id: string; fullName: string; gender?: string | null };
   }>;
 }) {
   return (
@@ -280,55 +283,83 @@ export function HomeView({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {featuredProfiles.map((p) => (
-            <div
-              key={p.id}
-              className="bg-white rounded-3xl overflow-hidden border border-stone-200/90 kv-card-royal flex flex-col justify-between group"
-            >
-              <div className="bg-gradient-to-br from-[#0A2A1E] via-[#0F382A] to-[#144634] p-5 text-white border-b border-amber-400/25">
-                <div className="flex items-center justify-between">
-                  <span className="bg-emerald-950/90 text-amber-300 text-xs font-semibold px-3 py-1 rounded-full inline-flex items-center gap-1 border border-amber-400/35 shadow-sm">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    Verified
-                  </span>
-                  <Lock className="w-4 h-4 text-amber-300/80" />
-                </div>
-                <div className="mt-5">
-                  <p className="text-[11px] uppercase tracking-widest text-amber-300/90 font-semibold">
-                    Profile Name
-                  </p>
-                  <p className="font-serif font-bold text-xl leading-tight mt-0.5 text-white">
-                    {p.user.fullName}
-                  </p>
-                </div>
-              </div>
+          {featuredProfiles.map((p) => {
+            const isPhotoLocked = p.photoLocked ?? !p.primaryPhotoUrl;
+            const authorizedPhotoSrc = !isPhotoLocked
+              ? p.primaryPhotoUrl || getDefaultProfilePlaceholder(p.user.gender)
+              : null;
 
-              <div className="p-5 space-y-4 flex-1 flex flex-col justify-between bg-gradient-to-b from-white to-[#FAF7F0]/70">
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2 text-sm text-emerald-950 bg-[#FDFBF7] px-3 py-2.5 rounded-2xl border border-stone-200/80">
-                    <MapPin className="w-4 h-4 text-amber-700 flex-shrink-0" />
-                    <div>
-                      <span className="text-[11px] uppercase tracking-wider text-stone-500 block leading-none">
-                        District
-                      </span>
-                      <span className="font-semibold text-sm">{p.district}</span>
+            return (
+              <div
+                key={p.id}
+                className="bg-white rounded-3xl overflow-hidden border border-stone-200/90 kv-card-royal flex flex-col justify-between group"
+              >
+                <div className="bg-gradient-to-br from-[#0A2A1E] via-[#0F382A] to-[#144634] p-5 text-white border-b border-amber-400/25">
+                  <div className="flex items-center justify-between">
+                    <span className="bg-emerald-950/90 text-amber-300 text-xs font-semibold px-3 py-1 rounded-full inline-flex items-center gap-1 border border-amber-400/35 shadow-sm">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      Verified
+                    </span>
+                    <Lock className="w-4 h-4 text-amber-300/80" />
+                  </div>
+                  <div className="mt-5 flex items-center gap-3.5">
+                    {authorizedPhotoSrc ? (
+                      <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-amber-300 shadow-md bg-emerald-950 shrink-0">
+                        <img
+                          src={authorizedPhotoSrc}
+                          alt={`${p.user.fullName} profile photo`}
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        className="w-16 h-16 rounded-2xl border border-amber-400/35 bg-emerald-950/80 flex items-center justify-center shrink-0 shadow-inner"
+                        title="Unlock profile to view member photograph"
+                      >
+                        <Lock className="w-5 h-5 text-amber-300/85" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-[11px] uppercase tracking-widest text-amber-300/90 font-semibold">
+                        Profile Name
+                      </p>
+                      <p className="font-serif font-bold text-xl leading-tight mt-0.5 text-white truncate">
+                        {p.user.fullName}
+                      </p>
                     </div>
                   </div>
-                  <p className="text-xs text-stone-500 leading-relaxed">
-                    Complete personal profile &amp; photo locked for member privacy.
-                  </p>
                 </div>
 
-                <Link
-                  href={`/profiles/${p.id}`}
-                  className="w-full py-2.5 text-center text-xs font-bold text-white bg-[#0A2A1E] hover:bg-[#144634] rounded-xl transition-all duration-300 flex items-center justify-center gap-1.5"
-                >
-                  <Lock className="w-3.5 h-3.5 text-amber-300" />
-                  View Full Profile
-                </Link>
+                <div className="p-5 space-y-4 flex-1 flex flex-col justify-between bg-gradient-to-b from-white to-[#FAF7F0]/70">
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 text-sm text-emerald-950 bg-[#FDFBF7] px-3 py-2.5 rounded-2xl border border-stone-200/80">
+                      <MapPin className="w-4 h-4 text-amber-700 flex-shrink-0" />
+                      <div>
+                        <span className="text-[11px] uppercase tracking-wider text-stone-500 block leading-none">
+                          District
+                        </span>
+                        <span className="font-semibold text-sm">{p.district}</span>
+                      </div>
+                    </div>
+                    <p className="text-xs text-stone-500 leading-relaxed">
+                      {isPhotoLocked
+                        ? "Complete personal profile & photo locked for member privacy."
+                        : "Verified primary portrait displayed in accordance with privacy access."}
+                    </p>
+                  </div>
+
+                  <Link
+                    href={`/profiles/${p.id}`}
+                    className="w-full py-2.5 text-center text-xs font-bold text-white bg-[#0A2A1E] hover:bg-[#144634] rounded-xl transition-all duration-300 flex items-center justify-center gap-1.5"
+                  >
+                    <Lock className="w-3.5 h-3.5 text-amber-300" />
+                    View Full Profile
+                  </Link>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

@@ -40,6 +40,7 @@ export function ProfileCard({
 }: ProfileCardProps) {
   const router = useRouter();
   const [shortlisted, setShortlisted] = useState(initialShortlisted);
+  const [shortlistBusy, setShortlistBusy] = useState(false);
   const [unlocked, setUnlocked] = useState(isUnlocked);
   const [unlocking, setUnlocking] = useState(false);
   const isSelf = currentUserId === profile.userId;
@@ -49,11 +50,17 @@ export function ProfileCard({
       router.push("/login");
       return;
     }
-    const res = await apiClient.post<{ shortlisted: boolean }>("/api/shortlist", {
-      profileId: profile.id,
-    });
-    if (res.ok && res.data) {
-      setShortlisted(res.data.shortlisted);
+    if (shortlistBusy) return;
+    setShortlistBusy(true);
+    try {
+      const res = await apiClient.post<{ shortlisted: boolean }>("/api/shortlist", {
+        profileId: profile.id,
+      });
+      if (res.ok && res.data) {
+        setShortlisted(res.data.shortlisted);
+      }
+    } finally {
+      setShortlistBusy(false);
     }
   };
 
@@ -92,8 +99,9 @@ export function ProfileCard({
             {!isSelf && (
               <button
                 type="button"
+                disabled={shortlistBusy}
                 onClick={handleToggleShortlist}
-                className={`p-2 rounded-full transition-colors cursor-pointer ${
+                className={`p-2 rounded-full transition-colors cursor-pointer disabled:opacity-60 ${
                   shortlisted
                     ? "bg-amber-400 text-emerald-950 shadow-md"
                     : "bg-white/10 text-white hover:bg-white/20"
@@ -107,7 +115,7 @@ export function ProfileCard({
           </div>
 
           <div className="mt-5 flex items-center gap-3.5">
-            {(unlocked || isSelf) && profile.primaryPhotoUrl && (
+            {profile.primaryPhotoUrl && (
               <div className="w-14 h-14 rounded-2xl overflow-hidden border-2 border-amber-300 shadow-md bg-emerald-950 shrink-0">
                 <img
                   src={profile.primaryPhotoUrl}

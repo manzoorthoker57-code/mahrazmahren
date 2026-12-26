@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { apiClient } from "@frontend/lib/api-client";
 import { BrandLogo } from "@frontend/components/ui/BrandLogo";
@@ -11,27 +11,34 @@ export default function ForgotPasswordPage() {
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [message, setMessage] = useState("");
   const [debugUrl, setDebugUrl] = useState<string | null>(null);
+  const submitLockRef = useRef(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     setStatus("loading");
     setMessage("");
 
-    const res = await apiClient.post<{ message?: string; debugUrl?: string }>(
-      "/api/auth/forgot-password",
-      { email }
-    );
+    try {
+      const res = await apiClient.post<{ message?: string; debugUrl?: string }>(
+        "/api/auth/forgot-password",
+        { email }
+      );
 
-    if (!res.ok) {
-      setStatus("error");
-      setMessage(res.error || "Failed to process request.");
-      return;
-    }
+      if (!res.ok) {
+        setStatus("error");
+        setMessage(res.error || "Failed to process request.");
+        return;
+      }
 
-    setStatus("success");
-    setMessage(res.data?.message || res.message || "");
-    if (res.data?.debugUrl) {
-      setDebugUrl(res.data.debugUrl);
+      setStatus("success");
+      setMessage(res.data?.message || res.message || "");
+      if (res.data?.debugUrl) {
+        setDebugUrl(res.data.debugUrl);
+      }
+    } finally {
+      submitLockRef.current = false;
     }
   };
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { apiClient } from "@frontend/lib/api-client";
 import { BRAND_NAME } from "@frontend/lib/brand";
 import { Send, CheckCircle2, AlertCircle } from "lucide-react";
@@ -15,27 +15,34 @@ export function ContactForm() {
   });
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState("");
+  const submitLockRef = useRef(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     setStatus("loading");
     setErrorMessage("");
 
-    const res = await apiClient.post("/api/contact", formData);
-    if (!res.ok) {
-      setStatus("error");
-      setErrorMessage(res.error || "Failed to submit inquiry.");
-      return;
-    }
+    try {
+      const res = await apiClient.post("/api/contact", formData);
+      if (!res.ok) {
+        setStatus("error");
+        setErrorMessage(res.error || "Failed to submit inquiry.");
+        return;
+      }
 
-    setStatus("success");
-    setFormData({
-      name: "",
-      email: "",
-      phone: "",
-      subject: "General Inquiry",
-      message: "",
-    });
+      setStatus("success");
+      setFormData({
+        name: "",
+        email: "",
+        phone: "",
+        subject: "General Inquiry",
+        message: "",
+      });
+    } finally {
+      submitLockRef.current = false;
+    }
   };
 
   if (status === "success") {

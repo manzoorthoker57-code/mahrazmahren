@@ -134,7 +134,7 @@ export function DashboardView({
               className="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-bold text-xs sm:text-sm text-emerald-950 bg-amber-400 hover:bg-amber-300 shadow-md transition-all"
             >
               <Edit className="w-4 h-4" />
-              Edit Profile
+              Edit My Profile
             </Link>
             <Link
               href="/discover"
@@ -497,9 +497,9 @@ export function DashboardView({
             <div className="space-y-2">
               <Link
                 href="/dashboard/profile/wizard"
-                className="flex items-center justify-between p-2.5 bg-white rounded-xl border border-stone-200 text-stone-800 hover:text-emerald-900"
+                className="flex items-center justify-between p-2.5 bg-white rounded-xl border border-stone-200 text-stone-800 hover:text-emerald-900 font-semibold"
               >
-                <span>Edit Matrimonial Profile</span>
+                <span>Edit My Profile</span>
                 <ChevronRight className="w-4 h-4 text-stone-400" />
               </Link>
               <Link

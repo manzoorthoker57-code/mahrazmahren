@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { apiClient } from "@frontend/lib/api-client";
 import {
   Users,
@@ -28,9 +29,27 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import { AdminUserDetailsModal } from "@frontend/components/admin/AdminUserDetailsModal";
-import { AdminEditUserModal } from "@frontend/components/admin/AdminEditUserModal";
-import { AdminDeleteUserModal } from "@frontend/components/admin/AdminDeleteUserModal";
+const AdminUserDetailsModal = dynamic(
+  () =>
+    import("@frontend/components/admin/AdminUserDetailsModal").then(
+      (mod) => mod.AdminUserDetailsModal
+    ),
+  { ssr: false }
+);
+const AdminEditUserModal = dynamic(
+  () =>
+    import("@frontend/components/admin/AdminEditUserModal").then(
+      (mod) => mod.AdminEditUserModal
+    ),
+  { ssr: false }
+);
+const AdminDeleteUserModal = dynamic(
+  () =>
+    import("@frontend/components/admin/AdminDeleteUserModal").then(
+      (mod) => mod.AdminDeleteUserModal
+    ),
+  { ssr: false }
+);
 import {
   PACKAGE_PURCHASE_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -218,13 +237,35 @@ export function AdminDashboardClient({
     }
   };
 
-  // Profile Moderation Action
-  const handleModeration = async (profileId: string, status: "PUBLISHED" | "REJECTED") => {
-    setLoadingAction(profileId);
-    let rejectionReason = "";
-    if (status === "REJECTED") {
-      rejectionReason = prompt("Reason for rejection:") || "Profile does not meet community guidelines";
+  // Profile Moderation Action (uses clean non-blocking modal reason on rejection)
+  const [moderationPromptTarget, setModerationPromptTarget] = useState<{
+    profileId: string;
+  } | null>(null);
+  const [moderationReasonInput, setModerationReasonInput] = useState(
+    "Profile does not meet community guidelines"
+  );
+  const [reportPromptTarget, setReportPromptTarget] = useState<{
+    reportId: string;
+    status: "RESOLVED" | "DISMISSED";
+  } | null>(null);
+  const [reportNotesInput, setReportNotesInput] = useState("Reviewed by admin desk");
+
+  const handleModeration = async (
+    profileId: string,
+    status: "PUBLISHED" | "REJECTED",
+    reasonOverride?: string
+  ) => {
+    if (status === "REJECTED" && reasonOverride === undefined) {
+      setModerationReasonInput("Profile does not meet community guidelines");
+      setModerationPromptTarget({ profileId });
+      return;
     }
+
+    setLoadingAction(profileId);
+    const rejectionReason =
+      status === "REJECTED"
+        ? (reasonOverride?.trim() || "Profile does not meet community guidelines")
+        : "";
     try {
       const res = await apiClient.put("/api/admin/moderation", {
         profileId,
@@ -232,6 +273,7 @@ export function AdminDashboardClient({
         rejectionReason: status === "REJECTED" ? rejectionReason : undefined,
       });
       if (res.ok) {
+        setModerationPromptTarget(null);
         setUsers((prev) =>
           prev.map((u) =>
             u.profile?.id === profileId
@@ -246,16 +288,27 @@ export function AdminDashboardClient({
     }
   };
 
-  // Report Resolution
-  const handleReportAction = async (reportId: string, status: "RESOLVED" | "DISMISSED") => {
+  // Report Resolution (non-blocking admin notes dialog)
+  const handleReportAction = async (
+    reportId: string,
+    status: "RESOLVED" | "DISMISSED",
+    notesOverride?: string
+  ) => {
+    if (notesOverride === undefined) {
+      setReportNotesInput("Reviewed by admin desk");
+      setReportPromptTarget({ reportId, status });
+      return;
+    }
+
     setLoadingAction(reportId);
-    const adminNotes = prompt(`Add internal notes for ${status.toLowerCase()} report:`) || "Reviewed by admin desk";
+    const adminNotes = notesOverride.trim() || "Reviewed by admin desk";
     try {
       const res = await apiClient.put(`/api/admin/reports/${reportId}`, {
         status,
         adminNotes,
       });
       if (res.ok) {
+        setReportPromptTarget(null);
         setReports((prev) =>
           prev.map((r) => (r.id === reportId ? { ...r, status, adminNotes } : r))
         );
@@ -1577,6 +1630,98 @@ export function AdminDashboardClient({
                 </span>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Non-blocking Profile Moderation Rejection Modal */}
+      {moderationPromptTarget && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-stone-200 shadow-2xl">
+            <h3 className="font-serif text-lg font-bold text-emerald-950">
+              Reject Profile Listing
+            </h3>
+            <p className="text-xs text-stone-600">
+              Provide a brief reason for rejecting this profile submission.
+            </p>
+            <textarea
+              rows={3}
+              value={moderationReasonInput}
+              onChange={(e) => setModerationReasonInput(e.target.value)}
+              className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-800 outline-hidden"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModerationPromptTarget(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 bg-stone-100 hover:bg-stone-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={loadingAction === moderationPromptTarget.profileId}
+                onClick={() =>
+                  handleModeration(
+                    moderationPromptTarget.profileId,
+                    "REJECTED",
+                    moderationReasonInput
+                  )
+                }
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-red-700 hover:bg-red-800 disabled:opacity-50"
+              >
+                {loadingAction === moderationPromptTarget.profileId
+                  ? "Submitting..."
+                  : "Confirm Reject"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Non-blocking Report Resolution Modal */}
+      {reportPromptTarget && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-stone-200 shadow-2xl">
+            <h3 className="font-serif text-lg font-bold text-emerald-950">
+              {reportPromptTarget.status === "RESOLVED"
+                ? "Resolve Member Report"
+                : "Dismiss Member Report"}
+            </h3>
+            <p className="text-xs text-stone-600">
+              Record concise internal review notes for the audit log.
+            </p>
+            <textarea
+              rows={3}
+              value={reportNotesInput}
+              onChange={(e) => setReportNotesInput(e.target.value)}
+              className="w-full p-3 bg-stone-50 border border-stone-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-800 outline-hidden"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReportPromptTarget(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 bg-stone-100 hover:bg-stone-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={loadingAction === reportPromptTarget.reportId}
+                onClick={() =>
+                  handleReportAction(
+                    reportPromptTarget.reportId,
+                    reportPromptTarget.status,
+                    reportNotesInput
+                  )
+                }
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#0F382A] hover:bg-[#164E3A] disabled:opacity-50"
+              >
+                {loadingAction === reportPromptTarget.reportId
+                  ? "Saving..."
+                  : `Confirm ${reportPromptTarget.status}`}
+              </button>
+            </div>
           </div>
         </div>
       )}

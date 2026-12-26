@@ -10,6 +10,7 @@ import {
   MAX_PHOTOS_PER_PROFILE,
   assembleChunkedPhotoUpload,
   buildVersionedPhotoUrl,
+  revalidateProfilePhotoPaths,
   validateProfilePhotoFile,
   type ValidatedPhotoResult,
 } from "@backend/lib/photo-security";
@@ -161,6 +162,8 @@ export const POST = withApiAuth(
         orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
       });
 
+      revalidateProfilePhotoPaths(profile.id);
+
       return jsonSuccess({
         success: true,
         message: "Profile photo replaced successfully.",
@@ -218,6 +221,8 @@ export const POST = withApiAuth(
       select: SAFE_PHOTO_SELECT,
       orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
     });
+
+    revalidateProfilePhotoPaths(profile.id);
 
     return jsonSuccess(
       {

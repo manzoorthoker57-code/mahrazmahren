@@ -146,6 +146,7 @@ export function PackagePaymentCheckout({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMessage(null);
 
     if (!confirmMethod) {

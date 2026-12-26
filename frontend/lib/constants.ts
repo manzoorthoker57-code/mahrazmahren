@@ -91,3 +91,14 @@ export const INCOME_RANGES = [
   "₹70 Lakhs+",
   "Undisclosed",
 ] as const;
+
+export const DEFAULT_FEMALE_PHOTO_PLACEHOLDER =
+  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400";
+export const DEFAULT_MALE_PHOTO_PLACEHOLDER =
+  "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400";
+
+export function getDefaultProfilePlaceholder(gender?: string | null): string {
+  return gender === "FEMALE"
+    ? DEFAULT_FEMALE_PHOTO_PLACEHOLDER
+    : DEFAULT_MALE_PHOTO_PLACEHOLDER;
+}

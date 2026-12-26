@@ -21,12 +21,19 @@ interface NotificationsClientProps {
 export function NotificationsClient({ initialNotifications }: NotificationsClientProps) {
   const router = useRouter();
   const [notifications, setNotifications] = useState(initialNotifications);
+  const [markingAll, setMarkingAll] = useState(false);
 
   const markAllRead = async () => {
-    const res = await apiClient.put("/api/notifications", { markAll: true });
-    if (res.ok) {
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      router.refresh();
+    if (markingAll) return;
+    setMarkingAll(true);
+    try {
+      const res = await apiClient.put("/api/notifications", { markAll: true });
+      if (res.ok) {
+        setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+        router.refresh();
+      }
+    } finally {
+      setMarkingAll(false);
     }
   };
 
@@ -51,10 +58,12 @@ export function NotificationsClient({ initialNotifications }: NotificationsClien
           Showing {notifications.length} recent alerts
         </p>
         <button
+          type="button"
+          disabled={markingAll}
           onClick={markAllRead}
-          className="text-xs font-bold text-emerald-900 hover:text-amber-700 underline"
+          className="text-xs font-bold text-emerald-900 hover:text-amber-700 underline disabled:opacity-50 cursor-pointer"
         >
-          Mark all as read
+          {markingAll ? "Marking read..." : "Mark all as read"}
         </button>
       </div>
 

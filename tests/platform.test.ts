@@ -6,7 +6,10 @@ import { calculateCompatibility } from "../backend/lib/compatibility";
 import { BRAND_NAME } from "../frontend/lib/brand";
 import { handleRegister, registerSchema } from "../backend/lib/register-handler";
 import { proxy } from "../src/proxy";
-import { GET as profileGet } from "../backend/api/profile/route";
+import { GET as profileGet, PUT as profilePut } from "../backend/api/profile/route";
+import { findForbiddenSelfEditKey } from "../backend/lib/profile-validation";
+import { SelfProfileEditError, updateOwnEditableProfile } from "../backend/lib/profile-self-service";
+import { getOwnEditableProfileByUserId } from "../backend/services/dashboard-data";
 import { PUT as adminModerationPut } from "../backend/api/admin/moderation/route";
 import { POST as shortlistPost } from "../backend/api/shortlist/route";
 import { POST as loginPost } from "../backend/api/auth/login/route";
@@ -14,7 +17,7 @@ import { POST as upgradePost } from "../backend/api/subscriptions/upgrade/route"
 import { PUT as inquiryPut } from "../backend/api/admin/inquiries/[id]/route";
 import { PUT as preferencesPut } from "../backend/api/user/preferences/route";
 import { getDiscoverPageData, buildProfessionWhereFilter } from "../backend/services/discovery-data";
-import { getHomePageData } from "../backend/services/site-data";
+import { getHomePageData, getHomePageDataForViewer } from "../backend/services/site-data";
 import { GET as interestsGet } from "../backend/api/interests/route";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -74,11 +77,16 @@ import {
   MAX_PROFILE_PHOTO_BYTES,
   assembleChunkedPhotoUpload,
   buildVersionedPhotoUrl,
+  canViewerSeeProfilePhoto,
   parseImageDimensions,
   validateProfilePhotoBuffer,
   validateProfilePhotoFile,
   decodeStoredProfilePhoto,
 } from "../backend/lib/photo-security";
+import {
+  DEFAULT_FEMALE_PHOTO_PLACEHOLDER,
+  DEFAULT_MALE_PHOTO_PLACEHOLDER,
+} from "../frontend/lib/constants";
 import { GET as photoPhotoCollectionGet, POST as profilePhotoPost } from "../backend/api/profile/photo/route";
 import { POST as profilePhotoChunkPost } from "../backend/api/profile/photo/chunk/route";
 import {
@@ -2227,6 +2235,605 @@ async function runTests() {
         wizardUpdatedSrc.includes("router.refresh()"),
       "DashboardView, ProfileCard, and ProfileWizardView sync primary photos, enforce 5 MB uploads, and ask delete confirmation"
     );
+  }
+
+  // TEST SUITE 16: SELF-SERVICE EDIT MY PROFILE & SITE PERFORMANCE / RESPONSIVENESS
+  console.log("\n▶️  16. Self-Service Profile Editing, Security & Performance Tests:");
+  {
+    const unauthSelfGet = await profileGet(
+      new NextRequest("http://localhost:3005/api/profile", { method: "GET" }),
+      {}
+    );
+    const unauthSelfPut = await profilePut(
+      new NextRequest("http://localhost:3005/api/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fullName: "Unauth Hacker" }),
+      }),
+      {}
+    );
+    assert(
+      unauthSelfGet.status === 401 && unauthSelfPut.status === 401,
+      "GET and PUT /api/profile strictly require authentication (401)"
+    );
+
+    const forbiddenRoleKey = findForbiddenSelfEditKey({
+      fullName: "Normal Edit",
+      role: "SUPER_ADMIN",
+    });
+    const forbiddenStatusKey = findForbiddenSelfEditKey({
+      status: "ACTIVE",
+      profileCreditsAvailable: 500,
+    });
+    assert(
+      forbiddenRoleKey === "role" && forbiddenStatusKey === "status",
+      "findForbiddenSelfEditKey blocks role, status, and privilege/credit tampering"
+    );
+
+    const minorSelfEdit = profileUpdateSchema.safeParse({
+      fullName: "Minor Member",
+      dateOfBirth: "2015-05-01",
+    });
+    const badDistrictEdit = profileUpdateSchema.safeParse({
+      district: "NonExistentCity123",
+    });
+    const validSelfEdit = profileUpdateSchema.safeParse({
+      fullName: "Imran Manzoor Bhat",
+      email: "imran.bhat.updated@example.com",
+      countryCode: "+91",
+      phone: "9419012345",
+      dateOfBirth: "1994-08-18",
+      gender: "MALE",
+      district: "pulwama",
+      highestEducation: "Engineering (B.Tech / M.Tech)",
+      educationDetails: "NIT Srinagar",
+      profession: "Engineer",
+      employer: "J&K Power Development",
+      workLocation: "Srinagar",
+      familyType: "NUCLEAR",
+      fathersOccupation: "Retired Officer",
+      mothersOccupation: "Educator",
+      siblingsDetails: "1 Sister",
+      familyLocation: "Gudoora, Pulwama",
+      partnerPreference: {
+        minAge: 23,
+        maxAge: 29,
+        districts: "Anantnag",
+        education: "Postgraduate",
+        profession: "Teacher / Professor",
+      },
+    });
+    assert(
+      minorSelfEdit.success === false &&
+        badDistrictEdit.success === false &&
+        validSelfEdit.success === true &&
+        validSelfEdit.data.district === "Pulwama",
+      "profileUpdateSchema validates >=18 DOB, canonical districts, education/employment, family, and partner preferences"
+    );
+
+    // Real DB isolation & persistence tests for updateOwnEditableProfile
+    const ts16 = Date.now();
+    const rawPass16 = "pass1234";
+    const passHash16 = await bcrypt.hash(rawPass16, 10);
+    const created16Ids: string[] = [];
+
+    try {
+      const userSelf = await prisma.user.create({
+        data: {
+          email: `suite16.self.${ts16}@example.com`,
+          phone: `9716${String(ts16).slice(-6)}`,
+          countryCode: "+91",
+          fullName: "Original Self Name",
+          dateOfBirth: new Date("1995-02-14T00:00:00Z"),
+          gender: "MALE",
+          passwordHash: passHash16,
+          role: "USER",
+          status: "ACTIVE",
+          isEmailVerified: true,
+        },
+        select: { id: true, phone: true, email: true },
+      });
+      created16Ids.push(userSelf.id);
+
+      const userPeer = await prisma.user.create({
+        data: {
+          email: `suite16.peer.${ts16}@example.com`,
+          phone: `9616${String(ts16).slice(-6)}`,
+          countryCode: "+91",
+          fullName: "Peer Untouched Member",
+          dateOfBirth: new Date("1994-11-20T00:00:00Z"),
+          gender: "FEMALE",
+          passwordHash: passHash16,
+          role: "USER",
+          status: "ACTIVE",
+          isEmailVerified: true,
+          profile: {
+            create: {
+              district: "Srinagar",
+              maritalStatus: "NEVER_MARRIED",
+              height: 162,
+              profileStatus: "PUBLISHED",
+            },
+          },
+        },
+        select: { id: true, phone: true, email: true },
+      });
+      created16Ids.push(userPeer.id);
+
+      const preEditLoaded = await getOwnEditableProfileByUserId(userSelf.id);
+      assert(
+        preEditLoaded !== null &&
+          preEditLoaded.user.fullName === "Original Self Name" &&
+          preEditLoaded.profile === null,
+        "getOwnEditableProfileByUserId returns account details even before a MatrimonialProfile exists"
+      );
+
+      let blockedDupEmail = false;
+      try {
+        await updateOwnEditableProfile(
+          userSelf.id,
+          profileUpdateSchema.parse({ email: userPeer.email })
+        );
+      } catch (err) {
+        if (err instanceof SelfProfileEditError && err.status === 409) {
+          blockedDupEmail = true;
+        }
+      }
+
+      let blockedDupPhone = false;
+      try {
+        await updateOwnEditableProfile(
+          userSelf.id,
+          profileUpdateSchema.parse({ phone: userPeer.phone })
+        );
+      } catch (err) {
+        if (err instanceof SelfProfileEditError && err.status === 409) {
+          blockedDupPhone = true;
+        }
+      }
+      assert(
+        blockedDupEmail && blockedDupPhone,
+        "updateOwnEditableProfile prevents duplicate email and mobile numbers across users (409)"
+      );
+
+      const updatedEmail = `suite16.updated.${ts16}@example.com`;
+      const updatedPhone = `9516${String(ts16).slice(-6)}`;
+      const parsedSelfPayload = profileUpdateSchema.parse({
+        fullName: "Tariq Ahmad Mir",
+        email: updatedEmail,
+        countryCode: "+971",
+        phone: updatedPhone,
+        dateOfBirth: "1993-07-04",
+        gender: "MALE",
+        district: "Baramulla",
+        highestEducation: "Masters (MBA / MCA / MA / M.Sc / M.Com)",
+        educationDetails: "University of Kashmir",
+        profession: "Business Owner / Entrepreneur",
+        employer: "Chinar Crafts Export",
+        workLocation: "Baramulla",
+        familyType: "JOINT",
+        fathersOccupation: "Retired Principal",
+        mothersOccupation: "Homemaker",
+        siblingsDetails: "2 Brothers",
+        familyLocation: "Sopore, Baramulla",
+        partnerPreference: {
+          minAge: 24,
+          maxAge: 30,
+          districts: "Srinagar",
+          education: "Graduate",
+          profession: "Teacher / Professor",
+        },
+      });
+
+      const savedResult = await updateOwnEditableProfile(userSelf.id, parsedSelfPayload);
+      const reloaded = await getOwnEditableProfileByUserId(userSelf.id);
+      const peerAfter = await prisma.user.findUnique({
+        where: { id: userPeer.id },
+        select: { fullName: true, email: true, role: true },
+      });
+
+      assert(
+        savedResult.updatedUser.fullName === "Tariq Ahmad Mir" &&
+          reloaded?.user.email === updatedEmail &&
+          reloaded?.user.phone === updatedPhone &&
+          reloaded?.user.countryCode === "+971" &&
+          reloaded?.profile?.district === "Baramulla" &&
+          reloaded?.profile?.employer === "Chinar Crafts Export" &&
+          reloaded?.profile?.familyLocation === "Sopore, Baramulla" &&
+          reloaded?.profile?.partnerPreference?.districts === "Srinagar" &&
+          peerAfter?.fullName === "Peer Untouched Member" &&
+          peerAfter?.email === userPeer.email,
+        "updateOwnEditableProfile persists all personal, career, family, and preference edits and preserves peer isolation"
+      );
+
+      // Verify old email is rejected by login API and new email authenticates with unchanged password hash
+      const staleEmailLoginRes = await loginPost(
+        new NextRequest("http://localhost:3005/api/auth/login", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-forwarded-for": "10.16.0.1",
+          },
+          body: JSON.stringify({ email: userSelf.email, password: rawPass16 }),
+        }),
+        {}
+      );
+      const authLookup = await prisma.user.findUnique({
+        where: { email: updatedEmail },
+        select: { id: true, status: true, passwordHash: true },
+      });
+      const updatedEmailMatchesPwd =
+        authLookup !== null &&
+        authLookup.status === "ACTIVE" &&
+        (await bcrypt.compare(rawPass16, authLookup.passwordHash));
+
+      assert(
+        staleEmailLoginRes.status === 401 && updatedEmailMatchesPwd,
+        "Old email no longer authenticates while newly updated email matches preserved password hash"
+      );
+    } finally {
+      await prisma.session.deleteMany({ where: { userId: { in: created16Ids } } });
+      await prisma.user.deleteMany({ where: { id: { in: created16Ids } } });
+    }
+
+    // Frontend & Performance Architecture Checks
+    const dashHtmlCheck = readFileSync(
+      join(process.cwd(), "frontend/views/dashboard/DashboardView.tsx"),
+      "utf8"
+    );
+    const navbarSrc = readFileSync(
+      join(process.cwd(), "frontend/components/layout/Navbar.tsx"),
+      "utf8"
+    );
+    const wizardEditorSrc = readFileSync(
+      join(process.cwd(), "frontend/views/dashboard/ProfileWizardView.tsx"),
+      "utf8"
+    );
+    const layoutSrc = readFileSync(join(process.cwd(), "src/app/layout.tsx"), "utf8");
+    const authSrc = readFileSync(join(process.cwd(), "backend/lib/auth.ts"), "utf8");
+    const loginViewSrc = readFileSync(
+      join(process.cwd(), "frontend/views/auth/LoginView.tsx"),
+      "utf8"
+    );
+    const adminClientSrc16 = readFileSync(
+      join(process.cwd(), "frontend/views/admin/AdminDashboardClient.tsx"),
+      "utf8"
+    );
+    const settingsSrc = readFileSync(
+      join(process.cwd(), "frontend/views/dashboard/SettingsClient.tsx"),
+      "utf8"
+    );
+
+    assert(
+      dashHtmlCheck.includes("Edit My Profile") &&
+        navbarSrc.includes("Edit My Profile") &&
+        navbarSrc.includes("<LogoutButton") &&
+        wizardEditorSrc.includes("Edit My Profile") &&
+        wizardEditorSrc.includes("Save Changes") &&
+        wizardEditorSrc.includes("initialUser") &&
+        wizardEditorSrc.includes("saveLockRef"),
+      "DashboardView, Navbar, and ProfileWizardView provide prominent 'Edit My Profile', SSR preloading, and Save Changes controls"
+    );
+
+    assert(
+      layoutSrc.includes("Suspense") &&
+        layoutSrc.includes("<LayoutHeader") &&
+        authSrc.includes("requestCache") &&
+        loginViewSrc.includes("router.prefetch") &&
+        loginViewSrc.includes("submitLockRef") &&
+        adminClientSrc16.includes('next/dynamic') &&
+        !adminClientSrc16.includes("prompt(") &&
+        !settingsSrc.includes("prompt(") &&
+        !settingsSrc.includes("confirm("),
+      "Layout streams Navbar in Suspense, React.cache deduplicates getSession, Login prefetches & prevents double submit, and Admin/Settings use non-blocking UI"
+    );
+  }
+
+  // TEST SUITE 17: HOME PAGE FEATURED PROFILE CARDS PRIMARY PHOTO & PRIVACY RULES
+  console.log("\n▶️  17. Home Page Profile Cards Primary Photo & Privacy Access Tests:");
+  {
+    assert(
+      canViewerSeeProfilePhoto({
+        isSelf: false,
+        isAdmin: false,
+        isBlocked: false,
+        isUnlocked: false,
+        isMutual: false,
+        photoVisibility: "ALL_MEMBERS",
+      }) === false &&
+        canViewerSeeProfilePhoto({
+          isSelf: false,
+          isAdmin: false,
+          isBlocked: false,
+          isUnlocked: true,
+          isMutual: false,
+          photoVisibility: "CONNECTED_ONLY",
+        }) === false &&
+        canViewerSeeProfilePhoto({
+          isSelf: false,
+          isAdmin: false,
+          isBlocked: false,
+          isUnlocked: true,
+          isMutual: false,
+          photoVisibility: "ALL_MEMBERS",
+        }) === true &&
+        canViewerSeeProfilePhoto({
+          isSelf: false,
+          isAdmin: true,
+          isBlocked: false,
+          isUnlocked: false,
+          isMutual: false,
+          photoVisibility: "CONNECTED_ONLY",
+        }) === true &&
+        canViewerSeeProfilePhoto({
+          isSelf: false,
+          isAdmin: true,
+          isBlocked: true,
+          isUnlocked: true,
+          isMutual: true,
+          photoVisibility: "ALL_MEMBERS",
+        }) === false,
+      "canViewerSeeProfilePhoto enforces guest lockout, privacy visibility, unlock access, admin access, mutual match, and block priority"
+    );
+
+    const ts17 = Date.now();
+    const hash17 = await bcrypt.hash("test12345", 10);
+    const futureCreatedAt = new Date(Date.now() + 60_000);
+    const created17Ids: string[] = [];
+
+    try {
+      const [ownerAllMembers, ownerPrivate, ownerNoPhoto, viewerMember, viewerAdmin] =
+        await Promise.all([
+          prisma.user.create({
+            data: {
+              email: `home17.all.${ts17}@example.com`,
+              phone: `9117${String(ts17).slice(-6)}`,
+              fullName: "Home Photo Public Member",
+              dateOfBirth: new Date("1995-01-01T00:00:00Z"),
+              gender: "MALE",
+              passwordHash: hash17,
+              role: "USER",
+              status: "ACTIVE",
+              isEmailVerified: true,
+              profile: {
+                create: {
+                  district: "Srinagar",
+                  maritalStatus: "NEVER_MARRIED",
+                  height: 175,
+                  profileStatus: "PUBLISHED",
+                  photoVisibility: "ALL_MEMBERS",
+                  createdAt: new Date(futureCreatedAt.getTime() + 3000),
+                  photos: {
+                    create: [
+                      {
+                        url: "/api/profile/photo/secondary-17?v=1",
+                        isPrimary: false,
+                        isApproved: true,
+                      },
+                      {
+                        url: "/api/profile/photo/primary-17?v=2",
+                        isPrimary: true,
+                        isApproved: true,
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+            select: { id: true, profile: { select: { id: true } } },
+          }),
+          prisma.user.create({
+            data: {
+              email: `home17.priv.${ts17}@example.com`,
+              phone: `9217${String(ts17).slice(-6)}`,
+              fullName: "Home Photo Restricted Member",
+              dateOfBirth: new Date("1996-02-02T00:00:00Z"),
+              gender: "FEMALE",
+              passwordHash: hash17,
+              role: "USER",
+              status: "ACTIVE",
+              isEmailVerified: true,
+              profile: {
+                create: {
+                  district: "Pulwama",
+                  maritalStatus: "NEVER_MARRIED",
+                  height: 162,
+                  profileStatus: "PUBLISHED",
+                  photoVisibility: "CONNECTED_ONLY",
+                  createdAt: new Date(futureCreatedAt.getTime() + 2000),
+                  photos: {
+                    create: {
+                      url: "/api/profile/photo/restricted-17?v=1",
+                      isPrimary: true,
+                      isApproved: true,
+                    },
+                  },
+                },
+              },
+            },
+            select: { id: true, profile: { select: { id: true } } },
+          }),
+          prisma.user.create({
+            data: {
+              email: `home17.none.${ts17}@example.com`,
+              phone: `9317${String(ts17).slice(-6)}`,
+              fullName: "Home No Photo Member",
+              dateOfBirth: new Date("1997-03-03T00:00:00Z"),
+              gender: "FEMALE",
+              passwordHash: hash17,
+              role: "USER",
+              status: "ACTIVE",
+              isEmailVerified: true,
+              profile: {
+                create: {
+                  district: "Anantnag",
+                  maritalStatus: "NEVER_MARRIED",
+                  height: 160,
+                  profileStatus: "PUBLISHED",
+                  photoVisibility: "ALL_MEMBERS",
+                  createdAt: new Date(futureCreatedAt.getTime() + 1000),
+                },
+              },
+            },
+            select: { id: true, profile: { select: { id: true } } },
+          }),
+          prisma.user.create({
+            data: {
+              email: `home17.viewer.${ts17}@example.com`,
+              phone: `9417${String(ts17).slice(-6)}`,
+              fullName: "Home Standard Viewer",
+              dateOfBirth: new Date("1994-04-04T00:00:00Z"),
+              gender: "MALE",
+              passwordHash: hash17,
+              role: "USER",
+              status: "ACTIVE",
+              isEmailVerified: true,
+            },
+            select: { id: true },
+          }),
+          prisma.user.create({
+            data: {
+              email: `home17.admin.${ts17}@example.com`,
+              phone: `9517${String(ts17).slice(-6)}`,
+              fullName: "Home Admin Viewer",
+              dateOfBirth: new Date("1989-05-05T00:00:00Z"),
+              gender: "MALE",
+              passwordHash: hash17,
+              role: "ADMIN",
+              status: "ACTIVE",
+              isEmailVerified: true,
+            },
+            select: { id: true },
+          }),
+        ]);
+
+      created17Ids.push(
+        ownerAllMembers.id,
+        ownerPrivate.id,
+        ownerNoPhoto.id,
+        viewerMember.id,
+        viewerAdmin.id
+      );
+
+      const allProfileId = ownerAllMembers.profile!.id;
+      const privateProfileId = ownerPrivate.profile!.id;
+      const noPhotoProfileId = ownerNoPhoto.profile!.id;
+
+      // 1. Guest visitor sees locked cards with zero private photo URLs
+      const guestCards = await getHomePageDataForViewer(null);
+      const guestAllCard = guestCards.find((c) => c.id === allProfileId);
+      const guestPrivCard = guestCards.find((c) => c.id === privateProfileId);
+      assert(
+        Boolean(guestAllCard) &&
+          Boolean(guestPrivCard) &&
+          guestAllCard!.photoLocked === true &&
+          guestAllCard!.primaryPhotoUrl === null &&
+          guestPrivCard!.photoLocked === true &&
+          guestPrivCard!.primaryPhotoUrl === null &&
+          !JSON.stringify(guestCards).includes("primary-17") &&
+          !JSON.stringify(guestCards).includes("restricted-17"),
+        "Guest visitors on Home Page receive photoLocked=true and never receive private photo URLs"
+      );
+
+      // 2. Owner sees own primary photo while other non-unlocked cards remain locked
+      const selfCards = await getHomePageDataForViewer({
+        userId: ownerAllMembers.id,
+        role: "USER",
+      });
+      const selfOwnCard = selfCards.find((c) => c.id === allProfileId);
+      const selfOtherCard = selfCards.find((c) => c.id === privateProfileId);
+      assert(
+        selfOwnCard?.photoLocked === false &&
+          selfOwnCard.primaryPhotoUrl === "/api/profile/photo/primary-17?v=2" &&
+          selfOtherCard?.photoLocked === true &&
+          selfOtherCard.primaryPhotoUrl === null,
+        "Owner sees their own primary uploaded photo on Home Page while locked peer cards stay hidden"
+      );
+
+      // 3. Paid unlock reveals ALL_MEMBERS primary photo but NOT CONNECTED_ONLY without mutual match
+      await prisma.profileUnlock.createMany({
+        data: [
+          { userId: viewerMember.id, targetProfileId: allProfileId, creditsUsed: 1 },
+          { userId: viewerMember.id, targetProfileId: privateProfileId, creditsUsed: 1 },
+          { userId: viewerMember.id, targetProfileId: noPhotoProfileId, creditsUsed: 1 },
+        ],
+      });
+      const unlockedCards = await getHomePageDataForViewer({
+        userId: viewerMember.id,
+        role: "USER",
+      });
+      const unlockedPublic = unlockedCards.find((c) => c.id === allProfileId);
+      const unlockedRestricted = unlockedCards.find((c) => c.id === privateProfileId);
+      const unlockedNoPhoto = unlockedCards.find((c) => c.id === noPhotoProfileId);
+      assert(
+        unlockedPublic?.photoLocked === false &&
+          unlockedPublic.primaryPhotoUrl === "/api/profile/photo/primary-17?v=2" &&
+          unlockedRestricted?.photoLocked === true &&
+          unlockedRestricted.primaryPhotoUrl === null &&
+          unlockedNoPhoto?.photoLocked === false &&
+          unlockedNoPhoto.primaryPhotoUrl === null,
+        "Paid unlock reveals primary photo for ALL_MEMBERS, enforces CONNECTED_ONLY privacy, and flags no-photo cards cleanly"
+      );
+
+      // 4. Primary photo change reflects immediately on Home Page query
+      await prisma.profilePhoto.updateMany({
+        where: { profileId: allProfileId, url: "/api/profile/photo/primary-17?v=2" },
+        data: { isPrimary: false },
+      });
+      await prisma.profilePhoto.updateMany({
+        where: { profileId: allProfileId, url: "/api/profile/photo/secondary-17?v=1" },
+        data: { isPrimary: true },
+      });
+      const switchedCards = await getHomePageDataForViewer({
+        userId: viewerAdmin.id,
+        role: "ADMIN",
+      });
+      const switchedCard = switchedCards.find((c) => c.id === allProfileId);
+      assert(
+        switchedCard?.primaryPhotoUrl === "/api/profile/photo/secondary-17?v=1",
+        "Changing primary photo immediately updates the Home Page card photo selection"
+      );
+
+      // 5. HomeView SSR renders actual uploaded photo, default placeholder for no-photo, lock for restricted, and preserved badges/CTA
+      const homeHtml = renderToStaticMarkup(
+        createElement(HomeView, { featuredProfiles: unlockedCards })
+      );
+      const homeAdminHtml = renderToStaticMarkup(
+        createElement(HomeView, { featuredProfiles: switchedCards })
+      );
+      assert(
+        homeHtml.includes('src="/api/profile/photo/secondary-17?v=1"') ||
+          homeAdminHtml.includes('src="/api/profile/photo/secondary-17?v=1"'),
+        "HomeView renders the active uploaded primary photo URL when viewer is authorized"
+      );
+      assert(
+        homeHtml.includes(DEFAULT_FEMALE_PHOTO_PLACEHOLDER) &&
+          !homeHtml.includes("/api/profile/photo/restricted-17") &&
+          !homeHtml.includes(DEFAULT_MALE_PHOTO_PLACEHOLDER) &&
+          homeHtml.includes("Verified") &&
+          homeHtml.includes("View Full Profile") &&
+          homeHtml.includes("Home Photo Public Member") &&
+          homeHtml.includes("Srinagar"),
+        "HomeView renders default placeholder only when user has no uploaded photo, hides restricted photos, and preserves Verified/Lock/Name/District/View Full Profile"
+      );
+
+      const photoRouteSrc = readFileSync(
+        join(process.cwd(), "backend/api/profile/photo/route.ts"),
+        "utf8"
+      );
+      const photoIdRouteSrc = readFileSync(
+        join(process.cwd(), "backend/api/profile/photo/[id]/route.ts"),
+        "utf8"
+      );
+      assert(
+        photoRouteSrc.includes("revalidateProfilePhotoPaths") &&
+          photoIdRouteSrc.includes("revalidateProfilePhotoPaths"),
+        "Photo upload, primary toggle, replace, and delete APIs revalidate Home, Discover, and Dashboard caches"
+      );
+    } finally {
+      await prisma.profileUnlock.deleteMany({ where: { userId: { in: created17Ids } } });
+      await prisma.user.deleteMany({ where: { id: { in: created17Ids } } });
+    }
   }
 
   console.log(`\n========================================`);

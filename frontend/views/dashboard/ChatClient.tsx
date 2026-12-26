@@ -36,6 +36,7 @@ export function ChatClient({
   const [messages, setMessages] = useState<any[]>([]);
   const [messageText, setMessageText] = useState("");
   const [sending, setSending] = useState(false);
+  const sendLockRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -60,8 +61,9 @@ export function ChatClient({
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeId || !messageText.trim()) return;
+    if (sendLockRef.current || !activeId || !messageText.trim()) return;
 
+    sendLockRef.current = true;
     setSending(true);
     const content = messageText.trim();
     setMessageText("");
@@ -80,6 +82,7 @@ export function ChatClient({
       }
     } finally {
       setSending(false);
+      sendLockRef.current = false;
     }
   };
 

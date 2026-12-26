@@ -13,6 +13,7 @@ import {
   assembleChunkedPhotoUpload,
   buildVersionedPhotoUrl,
   decodeStoredProfilePhoto,
+  revalidateProfilePhotoPaths,
   validateProfilePhotoFile,
   type ValidatedPhotoResult,
 } from "@backend/lib/photo-security";
@@ -240,6 +241,8 @@ export const PATCH = withApiAuth<{ params: Promise<{ id: string }> }>(
           orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
         });
 
+        revalidateProfilePhotoPaths(existing.profileId);
+
         return jsonSuccess({
           success: true,
           message: "Primary profile photo updated.",
@@ -277,6 +280,8 @@ export const PATCH = withApiAuth<{ params: Promise<{ id: string }> }>(
       select: SAFE_PHOTO_SELECT,
       orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
     });
+
+    revalidateProfilePhotoPaths(existing.profileId);
 
     return jsonSuccess({
       success: true,
@@ -339,6 +344,8 @@ export const DELETE = withApiAuth<{ params: Promise<{ id: string }> }>(
       select: SAFE_PHOTO_SELECT,
       orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
     });
+
+    revalidateProfilePhotoPaths(existing.profileId);
 
     return jsonSuccess({
       success: true,

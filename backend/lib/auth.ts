@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { cache } from "react";
 import jwt from "jsonwebtoken";
 import { prisma, SAFE_PHOTO_SELECT } from "./prisma";
 
@@ -58,45 +59,65 @@ export async function createSession(user: { id: string; email: string; role: str
   return token;
 }
 
-export async function getSession(): Promise<SessionPayload | null> {
+const requestCache =
+  typeof cache === "function"
+    ? cache
+    : <T extends (...args: never[]) => unknown>(fn: T): T => fn;
+
+export const getSession = requestCache(async (): Promise<SessionPayload | null> => {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
 
     if (!token) return null;
 
-    jwt.verify(token, getJwtSecret(), { algorithms: ["HS256"] }) as SessionPayload;
+    const decoded = jwt.verify(token, getJwtSecret(), {
+      algorithms: ["HS256"],
+    }) as SessionPayload;
 
-    // Check if session is still valid in database
-    const dbSession = await prisma.session.findUnique({
-      where: { sessionToken: token },
-      include: {
-        user: {
-          select: {
-            id: true,
-            status: true,
-            role: true,
-            email: true,
-            fullName: true,
-          },
+    if (!decoded?.userId) return null;
+
+    // Fetch session expiration and live user state in parallel to avoid sequential Prisma relation hops.
+    const [dbSession, liveUser] = await Promise.all([
+      prisma.session.findUnique({
+        where: { sessionToken: token },
+        select: {
+          expires: true,
+          userId: true,
         },
-      },
-    });
+      }),
+      prisma.user.findUnique({
+        where: { id: decoded.userId },
+        select: {
+          id: true,
+          status: true,
+          role: true,
+          email: true,
+          fullName: true,
+        },
+      }),
+    ]);
 
-    if (!dbSession || dbSession.expires < new Date() || dbSession.user.status !== "ACTIVE") {
+    if (
+      !dbSession ||
+      !liveUser ||
+      dbSession.userId !== liveUser.id ||
+      dbSession.expires < new Date() ||
+      liveUser.status !== "ACTIVE"
+    ) {
       return null;
     }
 
     return {
-      userId: dbSession.user.id,
-      email: dbSession.user.email,
-      role: dbSession.user.role,
-      fullName: dbSession.user.fullName,
+      userId: liveUser.id,
+      email: liveUser.email,
+      role: liveUser.role,
+      fullName: liveUser.fullName,
     };
   } catch {
     return null;
   }
-}
+});
 
 export async function clearSession() {
   const cookieStore = await cookies();

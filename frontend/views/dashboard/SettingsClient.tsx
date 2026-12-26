@@ -85,19 +85,39 @@ export function SettingsClient({ user }: SettingsClientProps) {
     }
   };
 
+  const [confirmMode, setConfirmMode] = useState<"none" | "deactivate" | "delete">("none");
+  const [deletionReason, setDeletionReason] = useState("");
+  const [accountActionBusy, setAccountActionBusy] = useState(false);
+
   const handleDeactivate = async () => {
-    if (confirm("Are you sure you want to temporarily deactivate your profile? You will not appear in discovery searches until reactivated.")) {
+    if (accountActionBusy) return;
+    setAccountActionBusy(true);
+    try {
       const res = await apiClient.post("/api/user/status", { action: "DEACTIVATE" });
       if (res.ok) {
         router.push("/login");
+        router.refresh();
       }
+    } finally {
+      setAccountActionBusy(false);
     }
   };
 
   const handleDeleteRequest = async () => {
-    const reason = prompt(`Please provide a reason for your account deletion request (e.g. Found partner on ${BRAND_NAME}, Personal reason):`);
-    if (reason !== null) {
-      await apiClient.post("/api/user/status", { action: "REQUEST_DELETION", reason });
+    if (accountActionBusy) return;
+    setAccountActionBusy(true);
+    try {
+      const res = await apiClient.post("/api/user/status", {
+        action: "REQUEST_DELETION",
+        reason: deletionReason.trim() || `Account deletion requested by user`,
+      });
+      if (res.ok) {
+        setConfirmMode("none");
+        setDeletionReason("");
+        router.refresh();
+      }
+    } finally {
+      setAccountActionBusy(false);
     }
   };
 
@@ -301,20 +321,83 @@ export function SettingsClient({ user }: SettingsClientProps) {
         <div className="flex flex-wrap items-center gap-3 pt-2">
           <button
             type="button"
-            onClick={handleDeactivate}
-            className="px-5 py-2.5 rounded-xl font-bold text-xs text-stone-800 bg-white border border-stone-300 hover:bg-stone-50"
+            disabled={accountActionBusy}
+            onClick={() =>
+              setConfirmMode((prev) => (prev === "deactivate" ? "none" : "deactivate"))
+            }
+            className="px-5 py-2.5 rounded-xl font-bold text-xs text-stone-800 bg-white border border-stone-300 hover:bg-stone-50 disabled:opacity-50"
           >
             Temporarily Deactivate Account
           </button>
           <button
             type="button"
-            onClick={handleDeleteRequest}
-            className="px-5 py-2.5 rounded-xl font-bold text-xs text-white bg-red-800 hover:bg-red-900 flex items-center gap-1.5 shadow-xs"
+            disabled={accountActionBusy}
+            onClick={() =>
+              setConfirmMode((prev) => (prev === "delete" ? "none" : "delete"))
+            }
+            className="px-5 py-2.5 rounded-xl font-bold text-xs text-white bg-red-800 hover:bg-red-900 flex items-center gap-1.5 shadow-xs disabled:opacity-50"
           >
             <Trash2 className="w-3.5 h-3.5" />
             Request Permanent Deletion
           </button>
         </div>
+
+        {confirmMode === "deactivate" && (
+          <div className="p-4 bg-white rounded-2xl border border-amber-300 space-y-3">
+            <p className="text-xs font-semibold text-stone-800">
+              Are you sure you want to temporarily deactivate your profile? You will be hidden from discovery searches until reactivated.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmMode("none")}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 bg-stone-100 hover:bg-stone-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={accountActionBusy}
+                onClick={handleDeactivate}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-emerald-950 bg-amber-400 hover:bg-amber-300 disabled:opacity-50"
+              >
+                {accountActionBusy ? "Deactivating..." : "Confirm Deactivation"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {confirmMode === "delete" && (
+          <div className="p-4 bg-white rounded-2xl border border-red-300 space-y-3">
+            <label className="block text-xs font-semibold text-red-950">
+              Reason for account deletion request (optional):
+            </label>
+            <input
+              type="text"
+              value={deletionReason}
+              onChange={(e) => setDeletionReason(e.target.value)}
+              placeholder={`e.g. Found partner on ${BRAND_NAME}, Personal reason`}
+              className="w-full p-2.5 bg-stone-50 border border-stone-300 rounded-xl text-xs outline-hidden"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmMode("none")}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 bg-stone-100 hover:bg-stone-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={accountActionBusy}
+                onClick={handleDeleteRequest}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-red-800 hover:bg-red-900 disabled:opacity-50"
+              >
+                {accountActionBusy ? "Submitting..." : "Submit Deletion Request"}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

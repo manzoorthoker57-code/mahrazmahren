@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { after } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@backend/lib/prisma";
@@ -39,6 +40,14 @@ export const POST = withPublicApi(
 
     const user = await prisma.user.findUnique({
       where: { email: validated.email },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        role: true,
+        status: true,
+        passwordHash: true,
+      },
     });
 
     if (!user) {
@@ -65,17 +74,30 @@ export const POST = withPublicApi(
       return jsonError("Invalid email or password. Please verify your credentials.", 401);
     }
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: new Date() },
-    });
-
     await createSession({
       id: user.id,
       email: user.email,
       role: user.role,
       fullName: user.fullName,
     });
+
+    const recordLastLogin = async () => {
+      try {
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { lastLoginAt: new Date() },
+          select: { id: true },
+        });
+      } catch {
+        // Non-fatal metadata timestamp error
+      }
+    };
+
+    try {
+      after(recordLastLogin);
+    } catch {
+      void recordLastLogin();
+    }
 
     return jsonSuccess({
       success: true,

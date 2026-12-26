@@ -35,69 +35,122 @@ export async function getDashboardPageData() {
   const session = await getSession();
   if (!session) return null;
 
-  const user = await prisma.user.findUnique({
-    where: { id: session.userId },
-    select: {
-      id: true,
-      email: true,
-      fullName: true,
-      phone: true,
-      countryCode: true,
-      dateOfBirth: true,
-      gender: true,
-      currentCountry: true,
-      role: true,
-      status: true,
-      isEmailVerified: true,
-      profileCreditsAvailable: true,
-      profileCreditsPurchased: true,
-      profile: {
-        include: {
-          photos: {
-            select: SAFE_PHOTO_SELECT,
-            orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
-          },
-          partnerPreference: true,
-        },
-      },
-      subscription: {
-        include: { plan: true },
-      },
-    },
-  });
+  const userId = session.userId;
 
-  if (!user) return null;
-
+  // Flatten profile, photos, partnerPreference, and activity counts into ONE concurrent query wave.
   const [
+    userRecord,
+    profileRecord,
+    photos,
+    partnerPreference,
     receivedInterestsCount,
     mutualMatchesCount,
     shortlistsCount,
     unreadMessagesCount,
     recentReceivedInterests,
-    profilesUnlockedCount,
-    unlockedProfiles,
-    packagePaymentHistory,
   ] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        phone: true,
+        countryCode: true,
+        dateOfBirth: true,
+        gender: true,
+        currentCountry: true,
+        role: true,
+        status: true,
+        isEmailVerified: true,
+        profileCreditsAvailable: true,
+        profileCreditsPurchased: true,
+        subscription: {
+          include: { plan: true },
+        },
+        _count: {
+          select: {
+            profileUnlocks: true,
+          },
+        },
+        profileUnlocks: {
+          orderBy: { createdAt: "desc" },
+          take: 10,
+          select: {
+            id: true,
+            createdAt: true,
+            targetProfile: {
+              select: {
+                id: true,
+                district: true,
+                user: {
+                  select: {
+                    id: true,
+                    fullName: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+        packagePurchasesSubmitted: {
+          orderBy: { createdAt: "desc" },
+          take: 15,
+          select: {
+            id: true,
+            packageSlug: true,
+            packageName: true,
+            amount: true,
+            currency: true,
+            creditsRequested: true,
+            paymentMethod: true,
+            recipientName: true,
+            bankName: true,
+            accountNumber: true,
+            ifscCode: true,
+            transactionReference: true,
+            screenshotMimeType: true,
+            screenshotFileName: true,
+            status: true,
+            creditsAllocated: true,
+            rejectionReason: true,
+            reviewedAt: true,
+            createdAt: true,
+          },
+        },
+      },
+    }),
+    prisma.matrimonialProfile.findUnique({
+      where: { userId },
+    }),
+    prisma.profilePhoto.findMany({
+      where: { profile: { userId } },
+      select: SAFE_PHOTO_SELECT,
+      orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+    }),
+    prisma.partnerPreference.findFirst({
+      where: { profile: { userId } },
+    }),
     prisma.interest.count({
-      where: { receiverId: user.id, status: "PENDING" },
+      where: { receiverId: userId, status: "PENDING" },
     }),
     prisma.match.count({
       where: {
-        OR: [{ user1Id: user.id }, { user2Id: user.id }],
+        OR: [{ user1Id: userId }, { user2Id: userId }],
       },
     }),
     prisma.shortlist.count({
-      where: { userId: user.id },
+      where: { userId },
     }),
     prisma.message.count({
       where: {
-        conversation: { participants: { some: { userId: user.id } } },
-        senderId: { not: user.id },
+        conversation: { participants: { some: { userId } } },
+        senderId: { not: userId },
         isRead: false,
       },
     }),
     prisma.interest.findMany({
-      where: { receiverId: user.id, status: "PENDING" },
+      where: { receiverId: userId, status: "PENDING" },
       include: {
         sender: {
           select: INTEREST_USER_SELECT,
@@ -106,57 +159,21 @@ export async function getDashboardPageData() {
       take: 3,
       orderBy: { createdAt: "desc" },
     }),
-    prisma.profileUnlock.count({
-      where: { userId: user.id },
-    }),
-    prisma.profileUnlock.findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: "desc" },
-      take: 10,
-      select: {
-        id: true,
-        createdAt: true,
-        targetProfile: {
-          select: {
-            id: true,
-            district: true,
-            user: {
-              select: {
-                id: true,
-                fullName: true,
-              },
-            },
-          },
-        },
-      },
-    }),
-    prisma.packagePurchasePayment.findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: "desc" },
-      take: 15,
-      select: {
-        id: true,
-        packageSlug: true,
-        packageName: true,
-        amount: true,
-        currency: true,
-        creditsRequested: true,
-        paymentMethod: true,
-        recipientName: true,
-        bankName: true,
-        accountNumber: true,
-        ifscCode: true,
-        transactionReference: true,
-        screenshotMimeType: true,
-        screenshotFileName: true,
-        status: true,
-        creditsAllocated: true,
-        rejectionReason: true,
-        reviewedAt: true,
-        createdAt: true,
-      },
-    }),
   ]);
+
+  if (!userRecord) return null;
+
+  const { _count, profileUnlocks, packagePurchasesSubmitted, ...userBase } = userRecord;
+  const user = {
+    ...userBase,
+    profile: profileRecord
+      ? {
+          ...profileRecord,
+          photos,
+          partnerPreference,
+        }
+      : null,
+  };
 
   return {
     user,
@@ -168,10 +185,10 @@ export async function getDashboardPageData() {
     creditSummary: {
       availableCredits: user.profileCreditsAvailable,
       totalCreditsPurchased: user.profileCreditsPurchased,
-      profilesUnlockedCount,
+      profilesUnlockedCount: _count.profileUnlocks,
     },
-    unlockedProfiles,
-    packagePaymentHistory: packagePaymentHistory.map((p) => ({
+    unlockedProfiles: profileUnlocks,
+    packagePaymentHistory: packagePurchasesSubmitted.map((p) => ({
       ...p,
       screenshotUrl: `/api/payments/package-purchase/${p.id}/screenshot`,
     })),
@@ -321,6 +338,56 @@ export async function getSettingsPageData() {
   return { user };
 }
 
+/** Fetches the signed-in user's full editable identity, matrimonial profile, photos, and preferences in one flat parallel wave. */
+export async function getOwnEditableProfileByUserId(userId: string) {
+  const [user, profile, photos, partnerPreference] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        dateOfBirth: true,
+        gender: true,
+        phone: true,
+        countryCode: true,
+        currentCountry: true,
+      },
+    }),
+    prisma.matrimonialProfile.findUnique({
+      where: { userId },
+    }),
+    prisma.profilePhoto.findMany({
+      where: { profile: { userId } },
+      select: SAFE_PHOTO_SELECT,
+      orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+    }),
+    prisma.partnerPreference.findFirst({
+      where: { profile: { userId } },
+    }),
+  ]);
+
+  if (!user) return null;
+
+  return {
+    user,
+    profile: profile
+      ? {
+          ...profile,
+          user,
+          photos,
+          partnerPreference,
+        }
+      : null,
+  };
+}
+
+export async function getOwnProfileWizardPageData() {
+  const session = await getSession();
+  if (!session) return null;
+  return getOwnEditableProfileByUserId(session.userId);
+}
+
 export async function getShortlistPageData() {
   const session = await getSession();
   if (!session) return null;
@@ -376,64 +443,62 @@ export async function getCreditsCheckoutData(
   const session = await getSession();
   if (!session) return null;
 
-  const [user, unlockedCount, payments, ledgerEntries] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: session.userId },
-      select: {
-        id: true,
-        fullName: true,
-        email: true,
-        profileCreditsAvailable: true,
-        profileCreditsPurchased: true,
+  const userRecord = await prisma.user.findUnique({
+    where: { id: session.userId },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      profileCreditsAvailable: true,
+      profileCreditsPurchased: true,
+      _count: {
+        select: { profileUnlocks: true },
       },
-    }),
-    prisma.profileUnlock.count({
-      where: { userId: session.userId },
-    }),
-    prisma.packagePurchasePayment.findMany({
-      where: { userId: session.userId },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-      select: {
-        id: true,
-        packageSlug: true,
-        packageName: true,
-        amount: true,
-        currency: true,
-        creditsRequested: true,
-        paymentMethod: true,
-        recipientName: true,
-        bankName: true,
-        accountNumber: true,
-        ifscCode: true,
-        transactionReference: true,
-        screenshotMimeType: true,
-        screenshotFileName: true,
-        status: true,
-        creditsAllocated: true,
-        rejectionReason: true,
-        reviewedAt: true,
-        createdAt: true,
+      packagePurchasesSubmitted: {
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        select: {
+          id: true,
+          packageSlug: true,
+          packageName: true,
+          amount: true,
+          currency: true,
+          creditsRequested: true,
+          paymentMethod: true,
+          recipientName: true,
+          bankName: true,
+          accountNumber: true,
+          ifscCode: true,
+          transactionReference: true,
+          screenshotMimeType: true,
+          screenshotFileName: true,
+          status: true,
+          creditsAllocated: true,
+          rejectionReason: true,
+          reviewedAt: true,
+          createdAt: true,
+        },
       },
-    }),
-    prisma.creditLedgerEntry.findMany({
-      where: { userId: session.userId },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-      select: {
-        id: true,
-        entryType: true,
-        delta: true,
-        balanceAfter: true,
-        description: true,
-        createdAt: true,
+      creditLedgerEntries: {
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        select: {
+          id: true,
+          entryType: true,
+          delta: true,
+          balanceAfter: true,
+          description: true,
+          createdAt: true,
+        },
       },
-    }),
-  ]);
+    },
+  });
 
-  if (!user) return null;
+  if (!userRecord) return null;
 
-  const serializedPayments = payments.map((p) => ({
+  const { _count, packagePurchasesSubmitted, creditLedgerEntries, ...user } = userRecord;
+
+  const serializedPayments = packagePurchasesSubmitted.map((p) => ({
     ...p,
     screenshotUrl: `/api/payments/package-purchase/${p.id}/screenshot`,
   }));
@@ -448,12 +513,12 @@ export async function getCreditsCheckoutData(
     creditSummary: {
       availableCredits: user.profileCreditsAvailable,
       totalCreditsPurchased: user.profileCreditsPurchased,
-      profilesUnlockedCount: unlockedCount,
+      profilesUnlockedCount: _count.profileUnlocks,
     },
     selectedPackageSlug: selectedPackageSlug || null,
     resubmitPayment,
     payments: serializedPayments,
-    ledgerEntries,
+    ledgerEntries: creditLedgerEntries,
   };
 }
 

@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { prisma } from "@backend/lib/prisma";
 import {
   decodeScreenshotDataUrl,
@@ -240,4 +241,37 @@ export async function assembleChunkedPhotoUpload(
 
 export function decodeStoredProfilePhoto(dataUrl: string, expectedMime: string): Buffer | null {
   return decodeScreenshotDataUrl(dataUrl, expectedMime);
+}
+
+/**
+ * Shared authorization predicate for profile photo visibility across Home, Discover, and photo streaming.
+ * Enforces blocks, ownership, admin moderation, mutual matches, paid profile unlocks, and photoVisibility.
+ */
+export function canViewerSeeProfilePhoto(params: {
+  isSelf: boolean;
+  isAdmin: boolean;
+  isBlocked: boolean;
+  isUnlocked: boolean;
+  isMutual: boolean;
+  photoVisibility?: string | null;
+}): boolean {
+  if (params.isBlocked) return false;
+  if (params.isSelf || params.isAdmin || params.isMutual) return true;
+  if (!params.isUnlocked) return false;
+  return (params.photoVisibility || "ALL_MEMBERS") === "ALL_MEMBERS";
+}
+
+/** Invalidates SSR route caches cleanly after photo upload, primary switch, replacement, or deletion. */
+export function revalidateProfilePhotoPaths(profileId?: string): void {
+  try {
+    revalidatePath("/");
+    revalidatePath("/discover");
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/profile/wizard");
+    if (profileId) {
+      revalidatePath(`/profiles/${profileId}`);
+    }
+  } catch {
+    // No-op when invoked outside Next.js request context (e.g., CLI unit tests).
+  }
 }

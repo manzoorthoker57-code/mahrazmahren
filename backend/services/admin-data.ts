@@ -11,11 +11,8 @@ export async function getAdminPageData() {
   }
 
   const [
-    totalUsers,
-    pendingApprovalsCount,
-    publishedProfiles,
-    pendingProfiles,
-    suspendedUsers,
+    userStatusCounts,
+    profileStatusCounts,
     pendingReports,
     activeSubscriptions,
     pendingPackagePaymentsCount,
@@ -27,13 +24,14 @@ export async function getAdminPageData() {
     plansList,
     packagePaymentsList,
   ] = await Promise.all([
-    prisma.user.count(),
-    prisma.user.count({ where: { status: "PENDING_APPROVAL" } }),
-    prisma.matrimonialProfile.count({ where: { profileStatus: "PUBLISHED" } }),
-    prisma.matrimonialProfile.count({
-      where: { profileStatus: { in: ["DRAFT", "PENDING_REVIEW"] } },
+    prisma.user.groupBy({
+      by: ["status"],
+      _count: { _all: true },
     }),
-    prisma.user.count({ where: { status: "SUSPENDED" } }),
+    prisma.matrimonialProfile.groupBy({
+      by: ["profileStatus"],
+      _count: { _all: true },
+    }),
     prisma.report.count({ where: { status: "PENDING" } }),
     prisma.userSubscription.count({ where: { status: "ACTIVE" } }),
     prisma.packagePurchasePayment.count({ where: { status: "PENDING_VERIFICATION" } }),
@@ -52,9 +50,18 @@ export async function getAdminPageData() {
         status: true,
         isEmailVerified: true,
         createdAt: true,
-        profile: true,
+        profile: {
+          select: {
+            id: true,
+            district: true,
+            profileCreatedBy: true,
+            highestEducation: true,
+            profession: true,
+          },
+        },
       },
       orderBy: { createdAt: "asc" },
+      take: 50,
     }),
     prisma.user.findMany({
       select: {
@@ -105,15 +112,18 @@ export async function getAdminPageData() {
         },
       },
       orderBy: { createdAt: "desc" },
-      take: 250,
+      take: 100,
     }),
     prisma.report.findMany({
       include: {
         reporter: { select: { fullName: true, email: true } },
         reportedUser: { select: { fullName: true, email: true } },
-        reportedProfile: true,
+        reportedProfile: {
+          select: { id: true, district: true, profileStatus: true },
+        },
       },
       orderBy: { createdAt: "desc" },
+      take: 50,
     }),
     prisma.contactInquiry.findMany({
       orderBy: { createdAt: "desc" },
@@ -131,6 +141,7 @@ export async function getAdminPageData() {
     }),
     prisma.packagePurchasePayment.findMany({
       orderBy: { createdAt: "desc" },
+      take: 50,
       select: {
         id: true,
         userId: true,
@@ -175,6 +186,24 @@ export async function getAdminPageData() {
       },
     }),
   ]);
+
+  let totalUsers = 0;
+  let pendingApprovalsCount = 0;
+  let suspendedUsers = 0;
+  for (const row of userStatusCounts) {
+    totalUsers += row._count._all;
+    if (row.status === "PENDING_APPROVAL") pendingApprovalsCount = row._count._all;
+    if (row.status === "SUSPENDED") suspendedUsers = row._count._all;
+  }
+
+  let publishedProfiles = 0;
+  let pendingProfiles = 0;
+  for (const row of profileStatusCounts) {
+    if (row.profileStatus === "PUBLISHED") publishedProfiles = row._count._all;
+    if (row.profileStatus === "DRAFT" || row.profileStatus === "PENDING_REVIEW") {
+      pendingProfiles += row._count._all;
+    }
+  }
 
   return {
     session,

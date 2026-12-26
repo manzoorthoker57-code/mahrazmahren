@@ -1,4 +1,5 @@
 import jkLocationsData from "./jk-locations.json";
+import { KASHMIR_DISTRICTS } from "./constants";
 
 export const ANY_DISTRICT_OPTION = "Any District" as const;
 export const ANY_VILLAGE_OPTION = "Any Village" as const;
@@ -9,6 +10,20 @@ export const JK_DISTRICT_FILTER_OPTIONS: readonly string[] = [
   ANY_DISTRICT_OPTION,
   ...jkLocationsData.districts,
 ];
+
+export const EDITABLE_PROFILE_DISTRICTS: readonly string[] = Array.from(
+  new Set([...jkLocationsData.districts, ...KASHMIR_DISTRICTS])
+);
+
+const EDITABLE_DISTRICT_BY_LOWER = new Map<string, string>(
+  EDITABLE_PROFILE_DISTRICTS.map((d) => [d.toLowerCase(), d])
+);
+
+export function normalizeEditableProfileDistrict(raw?: string | null): string | null {
+  const trimmed = raw?.trim() || "";
+  if (!trimmed) return null;
+  return EDITABLE_DISTRICT_BY_LOWER.get(trimmed.toLowerCase()) || null;
+}
 
 export const VILLAGES_BY_DISTRICT: Record<string, readonly string[]> =
   jkLocationsData.villagesByDistrict;
