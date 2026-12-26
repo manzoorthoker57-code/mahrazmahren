@@ -103,6 +103,7 @@ model User {
   creditLedgerEntries       CreditLedgerEntry[]      @relation("UserCreditLedger")
   creditLedgerAdminEntries  CreditLedgerEntry[]      @relation("AdminCreditLedger")
   profileUnlocks            ProfileUnlock[]          @relation("UserUnlockedProfiles")
+  photoUploadChunks         PhotoUploadChunk[]       @relation("UserPhotoUploadChunks")
 
   @@index([status])
   @@index([role, status])
@@ -227,6 +228,24 @@ model ProfilePhoto {
   createdAt  DateTime           @default(now())
 
   @@index([profileId, isPrimary])
+}
+
+model PhotoUploadChunk {
+  id          String   @id @default(cuid())
+  userId      String
+  uploadId    String
+  chunkIndex  Int
+  totalChunks Int
+  fileName    String?
+  mimeType    String?
+  totalBytes  Int
+  chunkBase64 String
+  createdAt   DateTime @default(now())
+
+  user        User     @relation("UserPhotoUploadChunks", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, uploadId, chunkIndex])
+  @@index([createdAt])
 }
 
 model PartnerPreference {

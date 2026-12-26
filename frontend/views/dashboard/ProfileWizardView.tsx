@@ -72,11 +72,24 @@ const ACCEPTED_PHOTO_TYPES = new Set([
   "image/png",
   "image/webp",
 ]);
-const MAX_CLIENT_PHOTO_BYTES = 2 * 1024 * 1024;
+const MAX_CLIENT_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB max per image
+const DIRECT_UPLOAD_BYTE_LIMIT = 3 * 1024 * 1024;
+const PHOTO_CHUNK_BYTE_SIZE = 2 * 1024 * 1024;
 const MIN_CLIENT_DIM = 100;
 const MAX_CLIENT_DIM = 6000;
 const MAX_PHOTOS_PER_PROFILE = 6;
 const TOTAL_WIZARD_STEPS = 5;
+const DEFAULT_PROFILE_PLACEHOLDER =
+  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400";
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const sliceLen = 0x8000;
+  for (let i = 0; i < bytes.length; i += sliceLen) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + sliceLen));
+  }
+  return btoa(binary);
+}
 
 function readClientImageDimensions(file: File): Promise<{ width: number; height: number; previewUrl: string }> {
   return new Promise((resolve, reject) => {
@@ -110,6 +123,7 @@ export default function ProfileWizardPage() {
   const [photos, setPhotos] = useState<UploadedPhotoItem[]>([]);
   const [pendingPreviews, setPendingPreviews] = useState<PendingPhotoPreview[]>([]);
   const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
+  const [photoToDelete, setPhotoToDelete] = useState<UploadedPhotoItem | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
@@ -336,10 +350,20 @@ export default function ProfileWizardPage() {
       };
     }
 
-    if (file.size <= 0 || file.size > MAX_CLIENT_PHOTO_BYTES) {
+    if (file.size <= 0) {
       return {
         ok: false,
-        error: `"${file.name}" must be 2 MB or smaller.`,
+        error: `"${file.name}" is empty or cannot be read.`,
+      };
+    }
+
+    if (file.size > MAX_CLIENT_PHOTO_BYTES) {
+      return {
+        ok: false,
+        error: `"${file.name}" exceeds the 5 MB maximum upload limit (${(
+          file.size /
+          (1024 * 1024)
+        ).toFixed(2)} MB).`,
       };
     }
 
@@ -422,6 +446,83 @@ export default function ProfileWizardPage() {
     });
   };
 
+  const uploadFileToServer = async (
+    file: File,
+    opts: { isPrimary?: boolean; replacePhotoId?: string }
+  ) => {
+    if (file.size <= DIRECT_UPLOAD_BYTE_LIMIT) {
+      const fd = new FormData();
+      fd.append("photo", file);
+      if (!opts.replacePhotoId && opts.isPrimary !== undefined) {
+        fd.append("isPrimary", opts.isPrimary ? "true" : "false");
+      }
+      if (opts.replacePhotoId) {
+        return apiClient.patch<{ photos?: UploadedPhotoItem[]; error?: string }>(
+          `/api/profile/photo/${opts.replacePhotoId}`,
+          fd,
+          { toastSuccess: false }
+        );
+      }
+      return apiClient.post<{ photos?: UploadedPhotoItem[]; error?: string }>(
+        "/api/profile/photo",
+        fd,
+        { toastSuccess: false }
+      );
+    }
+
+    // Files between 3 MB and 5 MB use chunked upload to stay within serverless payload bounds.
+    const rawBuffer = new Uint8Array(await file.arrayBuffer());
+    const totalChunks = Math.ceil(rawBuffer.byteLength / PHOTO_CHUNK_BYTE_SIZE);
+    const uploadId = `kv_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+
+    for (let idx = 0; idx < totalChunks; idx++) {
+      const chunkSlice = rawBuffer.subarray(
+        idx * PHOTO_CHUNK_BYTE_SIZE,
+        Math.min((idx + 1) * PHOTO_CHUNK_BYTE_SIZE, rawBuffer.byteLength)
+      );
+      const chunkRes = await apiClient.post<{ ok: boolean; error?: string }>(
+        "/api/profile/photo/chunk",
+        {
+          uploadId,
+          chunkIndex: idx,
+          totalChunks,
+          totalBytes: rawBuffer.byteLength,
+          fileName: file.name,
+          mimeType: file.type || null,
+          chunkBase64: bytesToBase64(chunkSlice),
+        },
+        { toastSuccess: false }
+      );
+      if (!chunkRes.ok) {
+        return {
+          ok: false,
+          status: chunkRes.status,
+          data: null,
+          error: chunkRes.error || `Failed while uploading chunk ${idx + 1} of ${file.name}.`,
+          message: null,
+          response: chunkRes.response,
+        };
+      }
+    }
+
+    if (opts.replacePhotoId) {
+      return apiClient.patch<{ photos?: UploadedPhotoItem[]; error?: string }>(
+        `/api/profile/photo/${opts.replacePhotoId}`,
+        { uploadId },
+        { toastSuccess: false }
+      );
+    }
+
+    return apiClient.post<{ photos?: UploadedPhotoItem[]; error?: string }>(
+      "/api/profile/photo",
+      {
+        uploadId,
+        isPrimary: Boolean(opts.isPrimary),
+      },
+      { toastSuccess: false }
+    );
+  };
+
   const uploadPendingPreviews = async (): Promise<boolean> => {
     if (pendingPreviews.length === 0) return true;
     setUploadingPhotos(true);
@@ -433,16 +534,7 @@ export default function ProfileWizardPage() {
       const uploadedLocalIds = new Set<string>();
 
       for (const item of pendingPreviews) {
-        const fd = new FormData();
-        fd.append("photo", item.file);
-        fd.append("isPrimary", item.isPrimary ? "true" : "false");
-
-        const res = await apiClient.post<{
-          photos?: UploadedPhotoItem[];
-          error?: string;
-        }>("/api/profile/photo", fd, {
-          toastSuccess: false,
-        });
+        const res = await uploadFileToServer(item.file, { isPrimary: item.isPrimary });
 
         if (!res.ok) {
           setPhotoError(res.error || `Failed to upload ${item.file.name}.`);
@@ -467,7 +559,8 @@ export default function ProfileWizardPage() {
 
       setPhotos(latestPhotos);
       setPendingPreviews([]);
-      setPhotoSuccess("Selected profile photo(s) uploaded and saved securely.");
+      setPhotoSuccess("Selected profile photo(s) uploaded and saved permanently.");
+      router.refresh();
       return true;
     } finally {
       setUploadingPhotos(false);
@@ -485,7 +578,8 @@ export default function ProfileWizardPage() {
       );
       if (res.ok && Array.isArray(res.data?.photos)) {
         setPhotos(res.data.photos);
-        setPhotoSuccess("Primary profile photo updated.");
+        setPhotoSuccess("Primary profile photo updated across your profile.");
+        router.refresh();
       }
     } finally {
       setUploadingPhotos(false);
@@ -515,22 +609,22 @@ export default function ProfileWizardPage() {
 
     setUploadingPhotos(true);
     try {
-      const fd = new FormData();
-      fd.append("photo", file);
-      const res = await apiClient.patch<{ photos?: UploadedPhotoItem[] }>(
-        `/api/profile/photo/${targetId}`,
-        fd
-      );
+      const res = await uploadFileToServer(file, { replacePhotoId: targetId });
       if (res.ok && Array.isArray(res.data?.photos)) {
         setPhotos(res.data.photos);
         setPhotoSuccess("Profile photo replaced successfully.");
+        router.refresh();
+      } else if (!res.ok) {
+        setPhotoError(res.error || "Unable to replace photo.");
       }
     } finally {
       setUploadingPhotos(false);
     }
   };
 
-  const handleDeletePhoto = async (photoId: string) => {
+  const handleConfirmDeletePhoto = async () => {
+    if (!photoToDelete) return;
+    const photoId = photoToDelete.id;
     setPhotoError("");
     setPhotoSuccess("");
     setUploadingPhotos(true);
@@ -541,6 +635,8 @@ export default function ProfileWizardPage() {
       if (res.ok && Array.isArray(res.data?.photos)) {
         setPhotos(res.data.photos);
         setPhotoSuccess("Profile photo deleted.");
+        setPhotoToDelete(null);
+        router.refresh();
       }
     } finally {
       setUploadingPhotos(false);
@@ -1174,7 +1270,7 @@ export default function ProfileWizardPage() {
                   Profile Photo Gallery ({photos.length}/{MAX_PHOTOS_PER_PROFILE})
                 </h3>
                 <p className="text-xs text-stone-600">
-                  Upload clear portrait photos directly from your phone gallery or computer (JPG, JPEG, PNG, WEBP · max 2 MB each · at least 100×100 px).
+                  Upload clear portrait photos directly from your phone gallery or computer (JPG, JPEG, PNG, WEBP · max 5 MB each · at least 100×100 px).
                 </p>
               </div>
 
@@ -1300,13 +1396,19 @@ export default function ProfileWizardPage() {
 
             {/* Saved Persistent Photo Gallery */}
             {photos.length === 0 ? (
-              <div className="p-8 rounded-2xl border border-stone-200 bg-stone-50 text-center space-y-2">
-                <Camera className="w-9 h-9 text-stone-400 mx-auto" />
+              <div className="p-8 rounded-2xl border border-stone-200 bg-stone-50 flex flex-col items-center text-center space-y-3">
+                <div className="w-24 h-24 rounded-2xl overflow-hidden border-2 border-stone-300 bg-white shadow-xs">
+                  <img
+                    src={DEFAULT_PROFILE_PLACEHOLDER}
+                    alt="Default profile placeholder"
+                    className="w-full h-full object-cover opacity-80"
+                  />
+                </div>
                 <p className="font-serif font-bold text-emerald-950 text-sm">
                   No profile photos uploaded yet
                 </p>
                 <p className="text-xs text-stone-500 max-w-md mx-auto">
-                  Click &ldquo;Upload Profile Photo&rdquo; above to add photos from your mobile gallery or computer.
+                  Currently showing the default profile placeholder. Click &ldquo;Upload Profile Photo&rdquo; above to add photos from your mobile gallery or computer.
                 </p>
               </div>
             ) : (
@@ -1370,7 +1472,7 @@ export default function ProfileWizardPage() {
                         <button
                           type="button"
                           disabled={uploadingPhotos}
-                          onClick={() => handleDeletePhoto(photo.id)}
+                          onClick={() => setPhotoToDelete(photo)}
                           aria-label={`Delete ${photo.fileName || "photo"}`}
                           className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold transition-colors disabled:opacity-50"
                         >
@@ -1479,6 +1581,65 @@ export default function ProfileWizardPage() {
           )}
         </div>
       </div>
+
+      {/* Delete Photo Confirmation Modal */}
+      {photoToDelete && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 border border-rose-200 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-serif text-lg font-bold text-rose-950">
+                  Delete Profile Photo?
+                </h3>
+                <p className="text-xs text-stone-600 mt-1">
+                  Are you sure you want to remove{" "}
+                  <strong>{photoToDelete.fileName || "this photo"}</strong> from your profile gallery?
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhotoToDelete(null)}
+                aria-label="Cancel photo deletion"
+                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="w-28 h-28 mx-auto rounded-2xl overflow-hidden border border-stone-200 bg-stone-100">
+              <img
+                src={photoToDelete.url}
+                alt={photoToDelete.fileName || "Selected photo"}
+                className="w-full h-full object-cover"
+              />
+            </div>
+
+            {photoToDelete.isPrimary && photos.length > 1 && (
+              <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-center">
+                Because this is your Primary Photo, another uploaded photo will automatically be set as primary.
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPhotoToDelete(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-stone-700 bg-stone-100 hover:bg-stone-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={uploadingPhotos}
+                onClick={handleConfirmDeletePhoto}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-700 hover:bg-rose-800 disabled:opacity-50"
+              >
+                {uploadingPhotos ? "Deleting..." : "Confirm Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

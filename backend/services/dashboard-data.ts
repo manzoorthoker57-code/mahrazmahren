@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma, SAFE_MEMBER_SELECT, SAFE_PHOTO_SELECT } from "@backend/lib/prisma";
 import { calculateAge, getSession } from "@backend/lib/auth";
 
@@ -6,12 +7,13 @@ const INTEREST_USER_SELECT = {
   profile: {
     include: {
       photos: {
-        where: { isPrimary: true },
         select: SAFE_PHOTO_SELECT,
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        take: 1,
       },
     },
   },
-} as const;
+} satisfies Prisma.UserSelect;
 
 const MATCH_USER_SELECT = {
   ...SAFE_MEMBER_SELECT,
@@ -21,12 +23,13 @@ const MATCH_USER_SELECT = {
   profile: {
     include: {
       photos: {
-        where: { isPrimary: true },
         select: SAFE_PHOTO_SELECT,
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        take: 1,
       },
     },
   },
-} as const;
+} satisfies Prisma.UserSelect;
 
 export async function getDashboardPageData() {
   const session = await getSession();
@@ -260,8 +263,9 @@ export async function getMessagesPageData() {
                   district: true,
                   profession: true,
                   photos: {
-                    where: { isPrimary: true },
                     select: SAFE_PHOTO_SELECT,
+                    orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+                    take: 1,
                   },
                 },
               },

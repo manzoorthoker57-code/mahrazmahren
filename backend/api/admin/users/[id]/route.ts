@@ -7,6 +7,99 @@ import {
   parseSafeJsonObject,
   withApiAuth,
 } from "@backend/lib/api-auth";
+import {
+  AdminUserError,
+  adminUserEditSchema,
+  deleteAdminUser,
+  editAdminUser,
+  getAdminUserDetails,
+} from "@backend/lib/admin-user-service";
+
+export const GET = withApiAuth<{ params: Promise<{ id: string }> }>(
+  async (_req, { params }) => {
+    const { id } = await params;
+    const user = await getAdminUserDetails(id);
+
+    if (!user) {
+      return jsonError("User not found.", 404);
+    }
+
+    return jsonSuccess({ user });
+  },
+  { roles: ADMIN_ROLES }
+);
+
+export const PATCH = withApiAuth<{ params: Promise<{ id: string }> }>(
+  async (req, { params }, { session, ip }) => {
+    const parsedBody = await parseSafeJsonObject(req, 16384);
+    if (!parsedBody.ok) {
+      return parsedBody.response;
+    }
+
+    const { id } = await params;
+    const validated = adminUserEditSchema.parse(parsedBody.data);
+
+    try {
+      const result = await editAdminUser({
+        targetUserId: id,
+        adminId: session.userId,
+        adminRole: session.role,
+        adminName: session.fullName,
+        ip,
+        data: validated,
+      });
+
+      return jsonSuccess({
+        success: true,
+        message:
+          result.modifiedFields.length > 0
+            ? `Updated details for ${validated.fullName}.`
+            : "User record checked with no changes.",
+        user: result.user,
+        modifiedFields: result.modifiedFields,
+      });
+    } catch (error) {
+      if (error instanceof AdminUserError) {
+        return jsonError(error.message, error.status);
+      }
+      throw error;
+    }
+  },
+  { roles: ADMIN_ROLES }
+);
+
+export const DELETE = withApiAuth<{ params: Promise<{ id: string }> }>(
+  async (_req, { params }, { session, ip }) => {
+    const { id } = await params;
+
+    try {
+      const result = await deleteAdminUser({
+        targetUserId: id,
+        adminId: session.userId,
+        adminRole: session.role,
+        adminName: session.fullName,
+        ip,
+      });
+
+      const message =
+        result.mode === "DELETED"
+          ? `Account for ${result.deletedUserName} has been permanently deleted.`
+          : `Account for ${result.deletedUserName} was disabled and cleared while preserving ${result.preservedFinancialRecords} financial audit record(s).`;
+
+      return jsonSuccess({
+        success: true,
+        message,
+        ...result,
+      });
+    } catch (error) {
+      if (error instanceof AdminUserError) {
+        return jsonError(error.message, error.status);
+      }
+      throw error;
+    }
+  },
+  { roles: ADMIN_ROLES }
+);
 
 const adminUserUpdateSchema = z
   .object({

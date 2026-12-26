@@ -1,4 +1,4 @@
-import { prisma } from "@backend/lib/prisma";
+import { prisma, SAFE_PHOTO_SELECT } from "@backend/lib/prisma";
 import { getSession } from "@backend/lib/auth";
 
 export async function getAdminPageData() {
@@ -69,13 +69,43 @@ export async function getAdminPageData() {
         role: true,
         status: true,
         isEmailVerified: true,
+        profileCreditsAvailable: true,
+        profileCreditsPurchased: true,
         createdAt: true,
         lastLoginAt: true,
-        profile: true,
+        profile: {
+          select: {
+            id: true,
+            district: true,
+            highestEducation: true,
+            profession: true,
+            isVerified: true,
+            profileStatus: true,
+            completionPercentage: true,
+            maritalStatus: true,
+            height: true,
+            headline: true,
+            familyType: true,
+            fathersOccupation: true,
+            mothersOccupation: true,
+            siblingsDetails: true,
+            photos: {
+              select: SAFE_PHOTO_SELECT,
+              orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+              take: 1,
+            },
+          },
+        },
         subscription: { include: { plan: true } },
+        _count: {
+          select: {
+            profileUnlocks: true,
+            packagePurchasesSubmitted: true,
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
-      take: 50,
+      take: 250,
     }),
     prisma.report.findMany({
       include: {
@@ -94,7 +124,7 @@ export async function getAdminPageData() {
         admin: { select: { fullName: true, email: true } },
       },
       orderBy: { createdAt: "desc" },
-      take: 20,
+      take: 50,
     }),
     prisma.subscriptionPlan.findMany({
       orderBy: { price: "asc" },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiClient } from "@frontend/lib/api-client";
 import {
@@ -22,7 +22,15 @@ import {
   Globe,
   Eye,
   IndianRupee,
+  Edit,
+  Trash2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
+import { AdminUserDetailsModal } from "@frontend/components/admin/AdminUserDetailsModal";
+import { AdminEditUserModal } from "@frontend/components/admin/AdminEditUserModal";
+import { AdminDeleteUserModal } from "@frontend/components/admin/AdminDeleteUserModal";
 import {
   PACKAGE_PURCHASE_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -49,7 +57,10 @@ interface AdminDashboardClientProps {
   initialPackagePayments?: any[];
   plans: any[];
   adminRole: string;
+  currentAdminId?: string;
 }
+
+const USERS_PAGE_SIZE = 10;
 
 export function AdminDashboardClient({
   metrics,
@@ -61,6 +72,7 @@ export function AdminDashboardClient({
   initialPackagePayments = [],
   plans,
   adminRole,
+  currentAdminId,
 }: AdminDashboardClientProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<
@@ -73,12 +85,42 @@ export function AdminDashboardClient({
   const [reports, setReports] = useState(initialReports);
   const [inquiries, setInquiries] = useState(initialInquiries);
   const [userSearch, setUserSearch] = useState("");
+  const [userStatusFilter, setUserStatusFilter] = useState<string>("ALL");
+  const [userVerificationFilter, setUserVerificationFilter] = useState<string>("ALL");
+  const [userPage, setUserPage] = useState(1);
+  const [actionMenuState, setActionMenuState] = useState<{
+    user: any;
+    top: number;
+    left: number;
+  } | null>(null);
+  const actionMenuRef = useRef<HTMLDivElement>(null);
+  const [viewDetailUserId, setViewDetailUserId] = useState<string | null>(null);
+  const [editUserId, setEditUserId] = useState<string | null>(null);
+  const [deleteModalUser, setDeleteModalUser] = useState<any | null>(null);
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [rejectModalUser, setRejectModalUser] = useState<any | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [rejectModalPayment, setRejectModalPayment] = useState<any | null>(null);
   const [paymentRejectionReason, setPaymentRejectionReason] = useState("");
   const [previewScreenshotPayment, setPreviewScreenshotPayment] = useState<any | null>(null);
+
+  useEffect(() => {
+    if (!actionMenuState) return;
+    function onDocMouseDown(e: MouseEvent) {
+      if (actionMenuRef.current && !actionMenuRef.current.contains(e.target as Node)) {
+        setActionMenuState(null);
+      }
+    }
+    function onEscape(e: KeyboardEvent) {
+      if (e.key === "Escape") setActionMenuState(null);
+    }
+    document.addEventListener("mousedown", onDocMouseDown);
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("mousedown", onDocMouseDown);
+      document.removeEventListener("keydown", onEscape);
+    };
+  }, [actionMenuState]);
 
   const pendingPackagePayments = packagePayments.filter(
     (p) => p.status === "PENDING_VERIFICATION"
@@ -251,11 +293,113 @@ export function AdminDashboardClient({
     }
   };
 
-  const filteredUsers = users.filter((u) =>
-    u.fullName.toLowerCase().includes(userSearch.toLowerCase()) ||
-    u.email.toLowerCase().includes(userSearch.toLowerCase()) ||
-    (u.profile?.district || "").toLowerCase().includes(userSearch.toLowerCase())
+  const filteredUsers = users.filter((u) => {
+    const q = userSearch.trim().toLowerCase();
+    const matchesQuery =
+      !q ||
+      u.fullName.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q) ||
+      (u.phone || "").toLowerCase().includes(q) ||
+      (u.profile?.district || "").toLowerCase().includes(q);
+    const matchesStatus =
+      userStatusFilter === "ALL" || u.status === userStatusFilter;
+    const isVerified = Boolean(u.profile?.isVerified);
+    const matchesVerification =
+      userVerificationFilter === "ALL" ||
+      (userVerificationFilter === "VERIFIED" && isVerified) ||
+      (userVerificationFilter === "UNVERIFIED" && !isVerified);
+    return matchesQuery && matchesStatus && matchesVerification;
+  });
+
+  const totalUserPages = Math.max(1, Math.ceil(filteredUsers.length / USERS_PAGE_SIZE));
+  const safeUserPage = Math.min(userPage, totalUserPages);
+  const paginatedUsers = filteredUsers.slice(
+    (safeUserPage - 1) * USERS_PAGE_SIZE,
+    safeUserPage * USERS_PAGE_SIZE
   );
+
+  const openRowActionMenu = (
+    event: React.MouseEvent<HTMLButtonElement>,
+    targetUser: any
+  ) => {
+    if (actionMenuState?.user.id === targetUser.id) {
+      setActionMenuState(null);
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 196;
+    const estimatedMenuHeight = 200;
+    const openUpward =
+      window.innerHeight - rect.bottom < estimatedMenuHeight &&
+      rect.top > estimatedMenuHeight;
+    const left = Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12));
+    const top = openUpward ? Math.max(12, rect.top - estimatedMenuHeight) : rect.bottom + 6;
+    setActionMenuState({ user: targetUser, top, left });
+  };
+
+  const handleUserEditedSync = (updatedDetail: any) => {
+    setUsers((prev) =>
+      prev.map((u) =>
+        u.id === updatedDetail.id
+          ? {
+              ...u,
+              fullName: updatedDetail.fullName,
+              email: updatedDetail.email,
+              phone: updatedDetail.phone,
+              countryCode: updatedDetail.countryCode,
+              dateOfBirth: updatedDetail.dateOfBirth,
+              gender: updatedDetail.gender,
+              status: updatedDetail.status,
+              isEmailVerified: updatedDetail.isEmailVerified,
+              profile: updatedDetail.profile
+                ? {
+                    ...(u.profile || {}),
+                    ...updatedDetail.profile,
+                    photos: updatedDetail.profile.photos?.slice(0, 1) || u.profile?.photos || [],
+                  }
+                : u.profile,
+            }
+          : u
+      )
+    );
+    if (updatedDetail.status !== "PENDING_APPROVAL") {
+      setPendingApprovals((prev) => prev.filter((p) => p.id !== updatedDetail.id));
+    }
+    router.refresh();
+  };
+
+  const handleUserDeletedSync = ({
+    deletedUserId,
+    mode,
+  }: {
+    deletedUserId: string;
+    mode: "DELETED" | "RETENTION_ARCHIVED";
+  }) => {
+    setPendingApprovals((prev) => prev.filter((u) => u.id !== deletedUserId));
+    if (mode === "DELETED") {
+      setUsers((prev) => prev.filter((u) => u.id !== deletedUserId));
+    } else {
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === deletedUserId
+            ? {
+                ...u,
+                status: "DELETION_REQUESTED",
+                profile: u.profile
+                  ? {
+                      ...u.profile,
+                      isVerified: false,
+                      profileStatus: "SUSPENDED",
+                      photos: [],
+                    }
+                  : u.profile,
+              }
+            : u
+        )
+      );
+    }
+    router.refresh();
+  };
 
   return (
     <div className="space-y-6">
@@ -549,20 +693,63 @@ export function AdminDashboardClient({
 
       {/* USERS DIRECTORY TAB */}
       {activeTab === "users" && (
-        <div className="bg-white rounded-3xl border border-stone-200 shadow-xs overflow-hidden space-y-4 p-6">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-            <h3 className="font-serif font-bold text-lg text-emerald-950">
-              Registered Kashmiri Accounts
-            </h3>
-            <div className="relative w-full sm:w-72">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
-              <input
-                type="text"
-                placeholder="Search name, email, district..."
-                value={userSearch}
-                onChange={(e) => setUserSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-800 outline-hidden"
-              />
+        <div className="bg-white rounded-3xl border border-stone-200 shadow-xs overflow-hidden space-y-5 p-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <h3 className="font-serif font-bold text-lg text-emerald-950">
+                Registered Kashmiri Accounts
+              </h3>
+              <p className="text-xs text-stone-500">
+                Inspect full member profiles, edit account records, manage status, and audit account retention.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-stone-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  placeholder="Search name, email, mobile, district..."
+                  value={userSearch}
+                  onChange={(e) => {
+                    setUserSearch(e.target.value);
+                    setUserPage(1);
+                  }}
+                  className="w-full pl-9 pr-3 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-800 outline-hidden"
+                />
+              </div>
+
+              <select
+                aria-label="Filter by account status"
+                value={userStatusFilter}
+                onChange={(e) => {
+                  setUserStatusFilter(e.target.value);
+                  setUserPage(1);
+                }}
+                className="px-3 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs font-medium text-stone-700"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="PENDING_APPROVAL">Pending Approval</option>
+                <option value="SUSPENDED">Suspended</option>
+                <option value="REJECTED">Rejected</option>
+                <option value="DEACTIVATED">Deactivated</option>
+                <option value="DELETION_REQUESTED">Deleted / Archived</option>
+              </select>
+
+              <select
+                aria-label="Filter by verification status"
+                value={userVerificationFilter}
+                onChange={(e) => {
+                  setUserVerificationFilter(e.target.value);
+                  setUserPage(1);
+                }}
+                className="px-3 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs font-medium text-stone-700"
+              >
+                <option value="ALL">All Verification</option>
+                <option value="VERIFIED">Verified Only</option>
+                <option value="UNVERIFIED">Unverified Only</option>
+              </select>
             </div>
           </div>
 
@@ -570,7 +757,7 @@ export function AdminDashboardClient({
             <table className="w-full text-left text-xs">
               <thead className="bg-[#FAF8F5] text-stone-600 uppercase tracking-wider text-[10px] border-y border-stone-200">
                 <tr>
-                  <th className="p-3">User & Email</th>
+                  <th className="p-3">Member &amp; Photo</th>
                   <th className="p-3">Role</th>
                   <th className="p-3">Status</th>
                   <th className="p-3">District</th>
@@ -579,85 +766,286 @@ export function AdminDashboardClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
-                {filteredUsers.map((u) => (
-                  <tr key={u.id} className="hover:bg-stone-50/80">
-                    <td className="p-3">
-                      <p className="font-bold text-emerald-950">{u.fullName}</p>
-                      <p className="text-stone-500 text-[11px]">{u.email}</p>
-                    </td>
-                    <td className="p-3">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-700">
-                        {u.role}
-                      </span>
-                    </td>
-                    <td className="p-3">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          u.status === "ACTIVE"
-                            ? "bg-emerald-100 text-emerald-900"
-                            : u.status === "SUSPENDED" || u.status === "REJECTED"
-                            ? "bg-red-100 text-red-900"
-                            : "bg-amber-100 text-amber-900"
-                        }`}
-                      >
-                        {u.status}
-                      </span>
-                    </td>
-                    <td className="p-3 text-stone-700">
-                      {u.profile?.district || "Not set"}
-                    </td>
-                    <td className="p-3">
-                      {u.profile?.isVerified ? (
-                        <span className="text-emerald-800 font-bold flex items-center gap-1">
-                          <CheckCircle className="w-3.5 h-3.5" /> Verified
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={loadingAction === u.id || !u.profile}
-                          onClick={() => handleVerifyProfile(u.id)}
-                          className="px-2 py-1 text-[10px] font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200"
-                        >
-                          Verify Badge
-                        </button>
-                      )}
-                    </td>
-                    <td className="p-3 text-right space-x-2">
-                      {u.status === "PENDING_APPROVAL" ? (
-                        <button
-                          type="button"
-                          disabled={loadingAction === u.id}
-                          onClick={() => handleSignupApproval(u.id, true)}
-                          className="px-2.5 py-1 text-[10px] font-bold text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg"
-                        >
-                          Approve Signup
-                        </button>
-                      ) : u.status === "ACTIVE" ? (
-                        <button
-                          type="button"
-                          disabled={loadingAction === u.id || u.role === "SUPER_ADMIN"}
-                          onClick={() => handleUserStatusChange(u.id, "SUSPENDED")}
-                          className="px-2.5 py-1 text-[10px] font-bold text-red-700 bg-red-50 hover:bg-red-100 rounded-lg border border-red-200 disabled:opacity-40"
-                        >
-                          Suspend
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={loadingAction === u.id}
-                          onClick={() => handleUserStatusChange(u.id, "ACTIVE")}
-                          className="px-2.5 py-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200"
-                        >
-                          Reactivate
-                        </button>
-                      )}
+                {paginatedUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="p-8 text-center text-stone-500">
+                      No matching registered users found for your current search/filter criteria.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  paginatedUsers.map((u) => {
+                    const primaryPhotoUrl = u.profile?.photos?.[0]?.url || null;
+                    const initials = u.fullName
+                      .split(" ")
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((part: string) => part[0]?.toUpperCase())
+                      .join("");
+
+                    return (
+                      <tr key={u.id} className="hover:bg-stone-50/80">
+                        <td className="p-3">
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-full overflow-hidden border border-amber-300/70 bg-emerald-950 text-amber-300 flex items-center justify-center text-[11px] font-bold shrink-0">
+                              {primaryPhotoUrl ? (
+                                <img
+                                  src={primaryPhotoUrl}
+                                  alt={u.fullName}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <span>{initials || "KV"}</span>
+                              )}
+                            </div>
+                            <div>
+                              <p className="font-bold text-emerald-950">{u.fullName}</p>
+                              <p className="text-stone-500 text-[11px]">{u.email}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="p-3">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-700">
+                            {u.role}
+                          </span>
+                        </td>
+                        <td className="p-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              u.status === "ACTIVE"
+                                ? "bg-emerald-100 text-emerald-900"
+                                : u.status === "SUSPENDED" ||
+                                  u.status === "REJECTED" ||
+                                  u.status === "DELETION_REQUESTED"
+                                ? "bg-red-100 text-red-900"
+                                : "bg-amber-100 text-amber-900"
+                            }`}
+                          >
+                            {u.status}
+                          </span>
+                        </td>
+                        <td className="p-3 text-stone-700">
+                          {u.profile?.district || "Not set"}
+                        </td>
+                        <td className="p-3">
+                          {u.profile?.isVerified ? (
+                            <span className="text-emerald-800 font-bold flex items-center gap-1">
+                              <CheckCircle className="w-3.5 h-3.5" /> Verified
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={loadingAction === u.id || !u.profile}
+                              onClick={() => handleVerifyProfile(u.id)}
+                              className="px-2 py-1 text-[10px] font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 disabled:opacity-40"
+                            >
+                              Verify Badge
+                            </button>
+                          )}
+                        </td>
+                        <td className="p-3 text-right">
+                          <button
+                            type="button"
+                            aria-haspopup="menu"
+                            aria-expanded={actionMenuState?.user.id === u.id}
+                            aria-label={`Manage ${u.email}`}
+                            onClick={(e) => openRowActionMenu(e, u)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-emerald-900 hover:text-amber-200 text-emerald-950 font-bold text-[11px] border border-stone-200 transition-colors cursor-pointer"
+                          >
+                            <span>Actions</span>
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
+
+          {/* Pagination Controls */}
+          <div className="pt-3 border-t border-stone-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-stone-600">
+            <span>
+              Showing{" "}
+              <strong>
+                {filteredUsers.length === 0 ? 0 : (safeUserPage - 1) * USERS_PAGE_SIZE + 1}
+              </strong>
+              –
+              <strong>
+                {Math.min(safeUserPage * USERS_PAGE_SIZE, filteredUsers.length)}
+              </strong>{" "}
+              of <strong>{filteredUsers.length}</strong> registered user
+              {filteredUsers.length === 1 ? "" : "s"}
+            </span>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safeUserPage <= 1}
+                onClick={() => setUserPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 font-bold inline-flex items-center gap-1 disabled:opacity-40"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Previous
+              </button>
+              <span className="font-semibold text-emerald-950 px-2">
+                Page {safeUserPage} of {totalUserPages}
+              </span>
+              <button
+                type="button"
+                disabled={safeUserPage >= totalUserPages}
+                onClick={() => setUserPage((p) => Math.min(totalUserPages, p + 1))}
+                className="px-3 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 font-bold inline-flex items-center gap-1 disabled:opacity-40"
+              >
+                Next
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Floating Actions Menu */}
+          {actionMenuState && (
+            <div
+              ref={actionMenuRef}
+              role="menu"
+              style={{ top: actionMenuState.top, left: actionMenuState.left }}
+              className="fixed z-50 w-48 bg-white border border-stone-300 rounded-2xl shadow-xl py-1.5 text-xs"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = actionMenuState.user;
+                  setActionMenuState(null);
+                  setViewDetailUserId(target.id);
+                }}
+                className="w-full px-3.5 py-2 text-left hover:bg-stone-50 font-semibold text-emerald-950 flex items-center gap-2 cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5 text-amber-600" />
+                View Details
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                disabled={
+                  actionMenuState.user.role === "SUPER_ADMIN" &&
+                  adminRole !== "SUPER_ADMIN"
+                }
+                onClick={() => {
+                  const target = actionMenuState.user;
+                  setActionMenuState(null);
+                  setEditUserId(target.id);
+                }}
+                className="w-full px-3.5 py-2 text-left hover:bg-stone-50 font-semibold text-emerald-950 flex items-center gap-2 disabled:opacity-40 cursor-pointer"
+              >
+                <Edit className="w-3.5 h-3.5 text-emerald-800" />
+                Edit User
+              </button>
+
+              {actionMenuState.user.status === "PENDING_APPROVAL" ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={loadingAction === actionMenuState.user.id}
+                  onClick={() => {
+                    const target = actionMenuState.user;
+                    setActionMenuState(null);
+                    handleSignupApproval(target.id, true);
+                  }}
+                  className="w-full px-3.5 py-2 text-left hover:bg-emerald-50 font-semibold text-emerald-800 flex items-center gap-2 cursor-pointer"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  Approve Signup
+                </button>
+              ) : actionMenuState.user.status === "ACTIVE" ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={
+                    loadingAction === actionMenuState.user.id ||
+                    actionMenuState.user.role === "SUPER_ADMIN" ||
+                    actionMenuState.user.id === currentAdminId
+                  }
+                  onClick={() => {
+                    const target = actionMenuState.user;
+                    setActionMenuState(null);
+                    handleUserStatusChange(target.id, "SUSPENDED");
+                  }}
+                  className="w-full px-3.5 py-2 text-left hover:bg-amber-50 font-semibold text-amber-900 flex items-center gap-2 disabled:opacity-40 cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  Suspend
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={loadingAction === actionMenuState.user.id}
+                  onClick={() => {
+                    const target = actionMenuState.user;
+                    setActionMenuState(null);
+                    handleUserStatusChange(target.id, "ACTIVE");
+                  }}
+                  className="w-full px-3.5 py-2 text-left hover:bg-emerald-50 font-semibold text-emerald-800 flex items-center gap-2 cursor-pointer"
+                >
+                  <CheckCircle className="w-3.5 h-3.5" />
+                  Reactivate
+                </button>
+              )}
+
+              <div className="my-1 border-t border-stone-100" />
+
+              <button
+                type="button"
+                role="menuitem"
+                disabled={
+                  actionMenuState.user.role === "SUPER_ADMIN" ||
+                  actionMenuState.user.id === currentAdminId ||
+                  ((actionMenuState.user.role === "ADMIN" ||
+                    actionMenuState.user.role === "MODERATOR") &&
+                    adminRole !== "SUPER_ADMIN")
+                }
+                onClick={() => {
+                  const target = actionMenuState.user;
+                  setActionMenuState(null);
+                  setDeleteModalUser(target);
+                }}
+                className="w-full px-3.5 py-2 text-left hover:bg-red-50 font-semibold text-red-700 flex items-center gap-2 disabled:opacity-40 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Account
+              </button>
+            </div>
+          )}
         </div>
+      )}
+
+      {viewDetailUserId && (
+        <AdminUserDetailsModal
+          userId={viewDetailUserId}
+          onClose={() => setViewDetailUserId(null)}
+          onOpenEdit={(detail) => {
+            setViewDetailUserId(null);
+            setEditUserId(detail.id);
+          }}
+        />
+      )}
+
+      {editUserId && (
+        <AdminEditUserModal
+          userId={editUserId}
+          onClose={() => setEditUserId(null)}
+          onSaved={handleUserEditedSync}
+        />
+      )}
+
+      {deleteModalUser && (
+        <AdminDeleteUserModal
+          user={deleteModalUser}
+          onClose={() => setDeleteModalUser(null)}
+          onDeleted={handleUserDeletedSync}
+        />
       )}
 
       {/* PROFILE MODERATION DESK TAB */}
@@ -1179,13 +1567,13 @@ export function AdminDashboardClient({
           </h3>
           <div className="space-y-2">
             {initialAuditLogs.map((log) => (
-              <div key={log.id} className="p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs flex justify-between items-center">
+              <div key={log.id} className="p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                 <div>
                   <p className="font-bold text-emerald-950">{log.action}</p>
                   <p className="text-stone-600 text-[11px]">{log.details}</p>
                 </div>
-                <span className="text-[10px] text-stone-400">
-                  {new Date(log.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                <span className="text-[10px] text-stone-400 shrink-0">
+                  {new Date(log.createdAt).toLocaleString()}
                 </span>
               </div>
             ))}

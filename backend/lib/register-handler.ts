@@ -16,13 +16,13 @@ import {
 
 const MAX_BODY_BYTES = 8192;
 const BCRYPT_ROUNDS = 12;
-const NAME_REGEX = /^[\p{L}\p{M}\s.'-]+$/u;
+export const NAME_REGEX = /^[\p{L}\p{M}\s.'-]+$/u;
 const COUNTRY_REGEX = /^[\p{L}\p{M}\s.,()'&-]+$/u;
-const COUNTRY_CODE_REGEX = /^\+\d{1,4}$/;
-const PHONE_DIGITS_REGEX = /^\d{7,15}$/;
+export const COUNTRY_CODE_REGEX = /^\+\d{1,4}$/;
+export const PHONE_DIGITS_REGEX = /^\d{7,15}$/;
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
-function parseStrictUtcDate(dateStr: string): Date | null {
+export function parseStrictUtcDate(dateStr: string): Date | null {
   if (!ISO_DATE_REGEX.test(dateStr)) return null;
 
   const [yearStr, monthStr, dayStr] = dateStr.split("-");

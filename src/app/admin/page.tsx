@@ -20,6 +20,7 @@ export default async function AdminPage() {
     <AdminView
       officerName={data.session.fullName}
       role={data.session.role}
+      currentAdminId={data.session.userId}
       metrics={data.metrics}
       pendingApprovals={data.pendingApprovals}
       usersList={data.usersList}

@@ -4,6 +4,7 @@ import { AdminDashboardClient } from "./AdminDashboardClient";
 export function AdminView({
   officerName,
   role,
+  currentAdminId,
   metrics,
   pendingApprovals,
   usersList,
@@ -15,6 +16,7 @@ export function AdminView({
 }: {
   officerName: string;
   role: string;
+  currentAdminId?: string;
   metrics: {
     totalUsers: number;
     pendingApprovalsCount?: number;
@@ -65,6 +67,7 @@ export function AdminView({
         initialPackagePayments={packagePaymentsList}
         plans={plansList}
         adminRole={role}
+        currentAdminId={currentAdminId}
       />
     </div>
   );

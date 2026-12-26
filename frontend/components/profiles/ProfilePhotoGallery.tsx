@@ -29,9 +29,7 @@ export function ProfilePhotoGallery({
       ? [...photos].sort((a, b) => Number(Boolean(b.isPrimary)) - Number(Boolean(a.isPrimary)))
       : [];
 
-  const [selectedUrl, setSelectedUrl] = useState<string>(
-    orderedPhotos[0]?.url || FALLBACK_PORTRAIT
-  );
+  const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
 
   if (photoPrivacyRestricted) {
     return (
@@ -55,7 +53,9 @@ export function ProfilePhotoGallery({
   }
 
   const activePhoto =
-    orderedPhotos.find((p) => p.url === selectedUrl) || orderedPhotos[0] || null;
+    (selectedPhotoId ? orderedPhotos.find((p) => p.id === selectedPhotoId) : null) ||
+    orderedPhotos[0] ||
+    null;
   const displaySrc = activePhoto?.url || FALLBACK_PORTRAIT;
 
   return (
@@ -84,12 +84,12 @@ export function ProfilePhotoGallery({
           aria-label="Profile photo thumbnails"
         >
           {orderedPhotos.map((photo, idx) => {
-            const isActive = photo.url === displaySrc;
+            const isActive = activePhoto?.id === photo.id;
             return (
               <button
                 key={photo.id}
                 type="button"
-                onClick={() => setSelectedUrl(photo.url)}
+                onClick={() => setSelectedPhotoId(photo.id)}
                 aria-label={`View photo ${idx + 1}${photo.isPrimary ? " (Primary)" : ""}`}
                 className={`w-12 h-12 rounded-xl overflow-hidden border-2 transition-all ${
                   isActive

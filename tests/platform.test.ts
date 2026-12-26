@@ -71,16 +71,34 @@ import {
   normalizeVillagePreference,
 } from "../frontend/lib/jk-locations";
 import {
+  MAX_PROFILE_PHOTO_BYTES,
+  assembleChunkedPhotoUpload,
+  buildVersionedPhotoUrl,
   parseImageDimensions,
+  validateProfilePhotoBuffer,
   validateProfilePhotoFile,
   decodeStoredProfilePhoto,
 } from "../backend/lib/photo-security";
 import { GET as photoPhotoCollectionGet, POST as profilePhotoPost } from "../backend/api/profile/photo/route";
+import { POST as profilePhotoChunkPost } from "../backend/api/profile/photo/chunk/route";
 import {
   GET as profilePhotoByIdGet,
   PATCH as profilePhotoByIdPatch,
   DELETE as profilePhotoByIdDelete,
 } from "../backend/api/profile/photo/[id]/route";
+import {
+  GET as adminUserGet,
+  PATCH as adminUserPatch,
+  DELETE as adminUserDelete,
+} from "../backend/api/admin/users/[id]/route";
+import {
+  AdminUserError,
+  adminUserEditSchema,
+  deleteAdminUser,
+  editAdminUser,
+  getAdminUserDetails,
+} from "../backend/lib/admin-user-service";
+import { NO_STORE_HEADERS } from "../backend/lib/api-auth";
 
 async function runTests() {
   console.log(`🧪 Starting ${BRAND_NAME} Platform Test Suite...\n`);
@@ -1688,6 +1706,526 @@ async function runTests() {
         villageCompat.factors.locationMatch.passed === true &&
         villageCompat.factors.educationMatch.passed === true,
       "Compatibility engine incorporates preferred district, village, and education level"
+    );
+  }
+
+  // TEST SUITE 15: ADMIN USER DIRECTORY MANAGEMENT & 5MB PERSISTENT PHOTO UPDATES
+  console.log("\n▶️  15. Admin User Directory CRUD & 5 MB Persistent Photo Update Tests:");
+  {
+    // A. Admin API unauthenticated & schema checks
+    const unauthAdminGet = await adminUserGet(
+      new NextRequest("http://localhost:3005/api/admin/users/u1", { method: "GET" }),
+      { params: Promise.resolve({ id: "u1" }) }
+    );
+    const unauthAdminPatch = await adminUserPatch(
+      new NextRequest("http://localhost:3005/api/admin/users/u1", { method: "PATCH" }),
+      { params: Promise.resolve({ id: "u1" }) }
+    );
+    const unauthAdminDelete = await adminUserDelete(
+      new NextRequest("http://localhost:3005/api/admin/users/u1", { method: "DELETE" }),
+      { params: Promise.resolve({ id: "u1" }) }
+    );
+    assert(
+      unauthAdminGet.status === 401 &&
+        unauthAdminPatch.status === 401 &&
+        unauthAdminDelete.status === 401,
+      "Admin User Directory GET, PATCH, DELETE strictly enforce authentication (401)"
+    );
+
+    const rejectPasswordEdit = adminUserEditSchema.safeParse({
+      fullName: "Valid Name",
+      email: "valid@example.com",
+      countryCode: "+91",
+      phone: "9876543210",
+      gender: "MALE",
+      dateOfBirth: "1995-04-10",
+      district: "Srinagar",
+      highestEducation: "Graduate",
+      profession: "Engineer",
+      status: "ACTIVE",
+      isVerified: true,
+      passwordHash: "hacked",
+    });
+    assert(
+      rejectPasswordEdit.success === false,
+      "adminUserEditSchema strictly rejects passwordHash/credential modifications"
+    );
+
+    const rejectMinorDob = adminUserEditSchema.safeParse({
+      fullName: "Minor User",
+      email: "minor@example.com",
+      countryCode: "+91",
+      phone: "9876543210",
+      gender: "FEMALE",
+      dateOfBirth: "2015-01-01",
+      district: "Pulwama",
+      highestEducation: "Graduate",
+      profession: "Student",
+      status: "ACTIVE",
+      isVerified: false,
+    });
+    assert(
+      rejectMinorDob.success === false,
+      "adminUserEditSchema rejects under-18 Date of Birth updates"
+    );
+
+    // B. Isolated DB Service Tests for Admin View Details, Edit User, Duplicate Prevention, Delete & Retention
+    const superAdminUser = await prisma.user.findFirst({
+      where: { role: "SUPER_ADMIN", status: "ACTIVE" },
+      select: { id: true, fullName: true, email: true, role: true },
+    });
+    assert(superAdminUser !== null, "Active SUPER_ADMIN account found for admin audit tests");
+
+    const ts = Date.now();
+    const pwdHash = await bcrypt.hash("test12345", 10);
+    const createdTempIds: string[] = [];
+
+    try {
+      const userAlpha = await prisma.user.create({
+        data: {
+          email: `suite15.alpha.${ts}@example.com`,
+          passwordHash: pwdHash,
+          fullName: "Suite15 Alpha Member",
+          phone: `9915${String(ts).slice(-6)}`,
+          dateOfBirth: new Date("1995-05-10T00:00:00Z"),
+          gender: "MALE",
+          role: "USER",
+          status: "ACTIVE",
+          isEmailVerified: true,
+          profile: {
+            create: {
+              district: "Pulwama",
+              maritalStatus: "NEVER_MARRIED",
+              height: 175,
+              highestEducation: "Graduate",
+              profession: "Engineer",
+              profileStatus: "PUBLISHED",
+            },
+          },
+        },
+        include: { profile: true },
+      });
+      createdTempIds.push(userAlpha.id);
+
+      const userBeta = await prisma.user.create({
+        data: {
+          email: `suite15.beta.${ts}@example.com`,
+          passwordHash: pwdHash,
+          fullName: "Suite15 Beta Member",
+          phone: `9916${String(ts).slice(-6)}`,
+          dateOfBirth: new Date("1996-08-20T00:00:00Z"),
+          gender: "FEMALE",
+          role: "USER",
+          status: "ACTIVE",
+          isEmailVerified: true,
+          profile: {
+            create: {
+              district: "Srinagar",
+              maritalStatus: "NEVER_MARRIED",
+              height: 162,
+              highestEducation: "Postgraduate",
+              profession: "Doctor",
+              profileStatus: "PUBLISHED",
+            },
+          },
+        },
+        include: { profile: true },
+      });
+      createdTempIds.push(userBeta.id);
+
+      // View Details test
+      const alphaDetails = await getAdminUserDetails(userAlpha.id);
+      assert(
+        alphaDetails !== null &&
+          alphaDetails.fullName === "Suite15 Alpha Member" &&
+          alphaDetails.profile?.district === "Pulwama" &&
+          typeof alphaDetails.age === "number" &&
+          (alphaDetails as Record<string, unknown>).passwordHash === undefined,
+        "getAdminUserDetails returns full safe user/profile details excluding passwordHash"
+      );
+
+      // Duplicate Email / Mobile protection in Edit User
+      let dupEmailRejected = false;
+      try {
+        await editAdminUser({
+          targetUserId: userAlpha.id,
+          adminId: superAdminUser!.id,
+          adminRole: superAdminUser!.role,
+          adminName: superAdminUser!.fullName,
+          ip: "127.0.0.1",
+          data: {
+            fullName: "Suite15 Alpha Member",
+            email: userBeta.email,
+            countryCode: "+91",
+            phone: userAlpha.phone,
+            gender: "MALE",
+            dateOfBirth: "1995-05-10",
+            status: "ACTIVE",
+            isVerified: false,
+            district: "Pulwama",
+            highestEducation: "Graduate",
+            profession: "Engineer",
+          },
+        });
+      } catch (err) {
+        if (err instanceof AdminUserError && err.status === 409) {
+          dupEmailRejected = true;
+        }
+      }
+      assert(dupEmailRejected, "editAdminUser blocks duplicate email addresses (409)");
+
+      let dupPhoneRejected = false;
+      try {
+        await editAdminUser({
+          targetUserId: userAlpha.id,
+          adminId: superAdminUser!.id,
+          adminRole: superAdminUser!.role,
+          adminName: superAdminUser!.fullName,
+          ip: "127.0.0.1",
+          data: {
+            fullName: "Suite15 Alpha Member",
+            email: userAlpha.email,
+            countryCode: "+91",
+            phone: userBeta.phone,
+            gender: "MALE",
+            dateOfBirth: "1995-05-10",
+            status: "ACTIVE",
+            isVerified: false,
+            district: "Pulwama",
+            highestEducation: "Graduate",
+            profession: "Engineer",
+          },
+        });
+      } catch (err) {
+        if (err instanceof AdminUserError && err.status === 409) {
+          dupPhoneRejected = true;
+        }
+      }
+      assert(dupPhoneRejected, "editAdminUser blocks duplicate mobile numbers (409)");
+
+      // Valid Edit User saves fields & logs Audit entry without touching passwordHash
+      const editResult = await editAdminUser({
+        targetUserId: userAlpha.id,
+        adminId: superAdminUser!.id,
+        adminRole: superAdminUser!.role,
+        adminName: superAdminUser!.fullName,
+        ip: "127.0.0.1",
+        data: {
+          fullName: "Suite15 Alpha Updated",
+          email: userAlpha.email,
+          countryCode: "+91",
+          phone: userAlpha.phone,
+          gender: "MALE",
+          dateOfBirth: "1995-05-10",
+          status: "ACTIVE",
+          isVerified: true,
+          district: "Anantnag",
+          highestEducation: "Master's Degree",
+          profession: "Doctor",
+        },
+      });
+      const afterAlpha = await prisma.user.findUnique({
+        where: { id: userAlpha.id },
+        select: { passwordHash: true, fullName: true },
+      });
+      const editAudit = await prisma.adminAuditLog.findFirst({
+        where: {
+          adminId: superAdminUser!.id,
+          action: "USER_DETAILS_UPDATED",
+          targetResource: userAlpha.id,
+        },
+        orderBy: { createdAt: "desc" },
+      });
+      assert(
+        editResult.user?.profile?.district === "Anantnag" &&
+          editResult.user?.profile?.isVerified === true &&
+          afterAlpha?.fullName === "Suite15 Alpha Updated" &&
+          afterAlpha?.passwordHash === pwdHash &&
+          Boolean(editAudit?.details?.includes("district")) &&
+          Boolean(editAudit?.details?.includes("fullName")),
+        "editAdminUser updates profile/account fields cleanly, preserves passwordHash, and records audit log"
+      );
+
+      // Protect Self-Deletion & Super Admin Deletion
+      let selfDeleteBlocked = false;
+      try {
+        await deleteAdminUser({
+          targetUserId: superAdminUser!.id,
+          adminId: superAdminUser!.id,
+          adminRole: superAdminUser!.role,
+          adminName: superAdminUser!.fullName,
+          ip: "127.0.0.1",
+        });
+      } catch (err) {
+        if (err instanceof AdminUserError && err.status === 400) {
+          selfDeleteBlocked = true;
+        }
+      }
+      assert(selfDeleteBlocked, "deleteAdminUser blocks admin from deleting own account (400)");
+
+      const anotherAdmin = await prisma.user.findFirst({
+        where: { role: "ADMIN", status: "ACTIVE" },
+        select: { id: true, fullName: true, role: true },
+      });
+      if (anotherAdmin) {
+        let superAdminProtected = false;
+        try {
+          await deleteAdminUser({
+            targetUserId: superAdminUser!.id,
+            adminId: anotherAdmin.id,
+            adminRole: anotherAdmin.role,
+            adminName: anotherAdmin.fullName,
+            ip: "127.0.0.1",
+          });
+        } catch (err) {
+          if (err instanceof AdminUserError && err.status === 403) {
+            superAdminProtected = true;
+          }
+        }
+        assert(superAdminProtected, "deleteAdminUser protects primary SUPER_ADMIN account (403)");
+      }
+
+      // Delete Beta safely (zero financial history -> hard delete + audit log)
+      const delBeta = await deleteAdminUser({
+        targetUserId: userBeta.id,
+        adminId: superAdminUser!.id,
+        adminRole: superAdminUser!.role,
+        adminName: superAdminUser!.fullName,
+        ip: "127.0.0.1",
+      });
+      const betaAfter = await prisma.user.findUnique({ where: { id: userBeta.id } });
+      const delAuditBeta = await prisma.adminAuditLog.findFirst({
+        where: { action: "USER_ACCOUNT_DELETED", targetResource: userBeta.id },
+      });
+      assert(
+        delBeta.mode === "DELETED" && betaAfter === null && Boolean(delAuditBeta),
+        "deleteAdminUser permanently deletes account with no financial records and writes Audit Log"
+      );
+
+      // Delete Alpha with financial record -> preserves financial record + disables login (DELETION_REQUESTED)
+      await prisma.creditLedgerEntry.create({
+        data: {
+          userId: userAlpha.id,
+          entryType: "PURCHASE_CREDIT",
+          delta: 10,
+          balanceAfter: 10,
+          description: "Suite15 audit retention fixture",
+        },
+      });
+      const delAlpha = await deleteAdminUser({
+        targetUserId: userAlpha.id,
+        adminId: superAdminUser!.id,
+        adminRole: superAdminUser!.role,
+        adminName: superAdminUser!.fullName,
+        ip: "127.0.0.1",
+      });
+      const alphaAfter = await prisma.user.findUnique({
+        where: { id: userAlpha.id },
+        select: { status: true, passwordHash: true, _count: { select: { creditLedgerEntries: true } } },
+      });
+      assert(
+        delAlpha.mode === "RETENTION_ARCHIVED" &&
+          alphaAfter?.status === "DELETION_REQUESTED" &&
+          alphaAfter?.passwordHash.startsWith("DELETED_") &&
+          alphaAfter?._count.creditLedgerEntries === 1,
+        "deleteAdminUser preserves financial ledger records, blocks login, and scrubs profile when financial audit history exists"
+      );
+    } finally {
+      await prisma.adminAuditLog.deleteMany({
+        where: { targetResource: { in: createdTempIds } },
+      });
+      await prisma.user.deleteMany({
+        where: { id: { in: createdTempIds } },
+      });
+    }
+
+    // C. 5 MB Multi-Format Photo Validation, Chunked Upload, Cache-Busting & Propagation Tests
+    assert(
+      MAX_PROFILE_PHOTO_BYTES === 5 * 1024 * 1024,
+      "Maximum profile photo upload limit is set to 5 MB (5,242,880 bytes)"
+    );
+
+    // Valid JPEG (< 5 MB, e.g., 160x160 SOF0 header)
+    const minimalJpg = Buffer.alloc(512, 0);
+    minimalJpg[0] = 0xff;
+    minimalJpg[1] = 0xd8;
+    minimalJpg[2] = 0xff;
+    minimalJpg[3] = 0xe0;
+    minimalJpg.writeUInt16BE(16, 4);
+    minimalJpg[20] = 0xff;
+    minimalJpg[21] = 0xc0; // SOF0
+    minimalJpg.writeUInt16BE(17, 22);
+    minimalJpg[24] = 8;
+    minimalJpg.writeUInt16BE(240, 25); // height
+    minimalJpg.writeUInt16BE(180, 27); // width
+    const jpgCheck = validateProfilePhotoBuffer(minimalJpg, "portrait.jpg");
+    assert(
+      jpgCheck.ok === true && jpgCheck.mimeType === "image/jpeg" && jpgCheck.width === 180 && jpgCheck.height === 240,
+      "validateProfilePhotoBuffer accepts valid JPG images smaller than 5 MB"
+    );
+
+    // Valid WEBP (VP8X header, < 5 MB)
+    const minimalWebp = Buffer.alloc(256, 0);
+    minimalWebp.write("RIFF", 0, "ascii");
+    minimalWebp.write("WEBP", 8, "ascii");
+    minimalWebp.write("VP8X", 12, "ascii");
+    // 24-bit width - 1 = 319 -> 320px; height - 1 = 399 -> 400px
+    minimalWebp[24] = 319 & 0xff;
+    minimalWebp[25] = (319 >> 8) & 0xff;
+    minimalWebp[26] = 0;
+    minimalWebp[27] = 399 & 0xff;
+    minimalWebp[28] = (399 >> 8) & 0xff;
+    minimalWebp[29] = 0;
+    const webpCheck = validateProfilePhotoBuffer(minimalWebp, "portrait.webp");
+    assert(
+      webpCheck.ok === true && webpCheck.mimeType === "image/webp" && webpCheck.width === 320 && webpCheck.height === 400,
+      "validateProfilePhotoBuffer accepts valid WEBP images smaller than 5 MB"
+    );
+
+    // Large valid PNG (~3.8 MB, between 2 MB and 5 MB -> MUST be accepted!)
+    const png38Mb = Buffer.alloc(3_800_000, 0);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png38Mb, 0);
+    png38Mb.writeUInt32BE(13, 8);
+    png38Mb.write("IHDR", 12, "ascii");
+    png38Mb.writeUInt32BE(1200, 16);
+    png38Mb.writeUInt32BE(1500, 20);
+    const largeValidCheck = validateProfilePhotoBuffer(png38Mb, "large-mobile.png");
+    assert(
+      largeValidCheck.ok === true && largeValidCheck.sizeBytes === 3_800_000,
+      "Photo validator accepts valid 3.8 MB PNG (within 5 MB cap without 2 MB rejection)"
+    );
+
+    // Oversized > 5 MB PNG -> MUST be rejected cleanly!
+    const oversizedPng = Buffer.alloc(5 * 1024 * 1024 + 512, 0);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(oversizedPng, 0);
+    oversizedPng.writeUInt32BE(13, 8);
+    oversizedPng.write("IHDR", 12, "ascii");
+    oversizedPng.writeUInt32BE(1200, 16);
+    oversizedPng.writeUInt32BE(1500, 20);
+    const oversizedCheck = validateProfilePhotoBuffer(oversizedPng, "too-big.png");
+    assert(
+      oversizedCheck.ok === false && oversizedCheck.error.includes("5 MB"),
+      "Photo validator rejects images exceeding 5 MB with clear 5 MB message"
+    );
+
+    // Unsupported GIF format -> MUST be rejected!
+    const fakeGif = Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(256, 1)]);
+    const gifCheck = validateProfilePhotoBuffer(fakeGif, "anim.gif");
+    assert(
+      gifCheck.ok === false,
+      "Photo validator rejects unsupported image formats (e.g. GIF)"
+    );
+
+    // Versioned cache-busting URLs + NO_STORE_HEADERS
+    const versionUrl1 = buildVersionedPhotoUrl("p_123");
+    assert(
+      versionUrl1.startsWith("/api/profile/photo/p_123?v=") &&
+        NO_STORE_HEADERS["Cache-Control"].includes("no-store") &&
+        NO_STORE_HEADERS["Cache-Control"].includes("max-age=0") &&
+        NO_STORE_HEADERS.Expires === "0",
+      "Photo URLs append ?v= cache-busting timestamp and API headers forbid browser/CDN caching"
+    );
+
+    // Chunked Upload route unauthenticated guard + server chunk assembly verification
+    const unauthChunk = await profilePhotoChunkPost(
+      new NextRequest("http://localhost:3005/api/profile/photo/chunk", { method: "POST" }),
+      undefined
+    );
+    assert(
+      unauthChunk.status === 401,
+      "POST /api/profile/photo/chunk strictly rejects unauthenticated access (401)"
+    );
+
+    const chunkUser = await prisma.user.create({
+      data: {
+        email: `suite15.chunk.${ts}@example.com`,
+        passwordHash: pwdHash,
+        fullName: "Chunk Upload Temp",
+        dateOfBirth: new Date("1995-01-01T00:00:00Z"),
+        gender: "MALE",
+        role: "USER",
+        status: "ACTIVE",
+      },
+    });
+    try {
+      const half = Math.ceil(png38Mb.length / 2);
+      const uid = `chunk_test_${ts}`;
+      await prisma.photoUploadChunk.createMany({
+        data: [
+          {
+            userId: chunkUser.id,
+            uploadId: uid,
+            chunkIndex: 0,
+            totalChunks: 2,
+            fileName: "mobile-38mb.png",
+            mimeType: "image/png",
+            totalBytes: png38Mb.length,
+            chunkBase64: png38Mb.subarray(0, half).toString("base64"),
+          },
+          {
+            userId: chunkUser.id,
+            uploadId: uid,
+            chunkIndex: 1,
+            totalChunks: 2,
+            fileName: "mobile-38mb.png",
+            mimeType: "image/png",
+            totalBytes: png38Mb.length,
+            chunkBase64: png38Mb.subarray(half).toString("base64"),
+          },
+        ],
+      });
+      const assembled = await assembleChunkedPhotoUpload(chunkUser.id, uid);
+      const remainingChunks = await prisma.photoUploadChunk.count({
+        where: { userId: chunkUser.id, uploadId: uid },
+      });
+      assert(
+        assembled.ok === true &&
+          assembled.sizeBytes === png38Mb.length &&
+          assembled.width === 1200 &&
+          remainingChunks === 0,
+        "assembleChunkedPhotoUpload reassembles multi-chunk 3.8 MB image cleanly and purges chunks"
+      );
+    } finally {
+      await prisma.user.deleteMany({ where: { id: chunkUser.id } });
+    }
+
+    // UI integration checks for Admin User Directory & Photo Sync across pages
+    const adminClientSrc = readFileSync(
+      join(process.cwd(), "frontend/views/admin/AdminDashboardClient.tsx"),
+      "utf8"
+    );
+    assert(
+      adminClientSrc.includes("AdminUserDetailsModal") &&
+        adminClientSrc.includes("AdminEditUserModal") &&
+        adminClientSrc.includes("AdminDeleteUserModal") &&
+        adminClientSrc.includes("View Details") &&
+        adminClientSrc.includes("Edit User") &&
+        adminClientSrc.includes("Delete Account") &&
+        adminClientSrc.includes("USERS_PAGE_SIZE") &&
+        adminClientSrc.includes("primaryPhotoUrl"),
+      "AdminDashboardClient wires View Details, Edit User, Delete Account, photo thumbnails, filters, and pagination"
+    );
+
+    const dashSrc = readFileSync(
+      join(process.cwd(), "frontend/views/dashboard/DashboardView.tsx"),
+      "utf8"
+    );
+    const cardSrc = readFileSync(
+      join(process.cwd(), "frontend/components/discovery/ProfileCard.tsx"),
+      "utf8"
+    );
+    const wizardUpdatedSrc = readFileSync(
+      join(process.cwd(), "frontend/views/dashboard/ProfileWizardView.tsx"),
+      "utf8"
+    );
+    assert(
+      dashSrc.includes("primaryProfilePhotoUrl") &&
+        cardSrc.includes("primaryPhotoUrl") &&
+        wizardUpdatedSrc.includes("5 * 1024 * 1024") &&
+        wizardUpdatedSrc.includes("Delete Profile Photo?") &&
+        wizardUpdatedSrc.includes("DEFAULT_PROFILE_PLACEHOLDER") &&
+        wizardUpdatedSrc.includes("router.refresh()"),
+      "DashboardView, ProfileCard, and ProfileWizardView sync primary photos, enforce 5 MB uploads, and ask delete confirmation"
     );
   }
 

@@ -1,3 +1,4 @@
+import { prisma } from "@backend/lib/prisma";
 import {
   decodeScreenshotDataUrl,
   detectImageMimeFromBytes,
@@ -11,7 +12,7 @@ export const ALLOWED_PROFILE_PHOTO_MIMES = [
 ] as const;
 
 export const MIN_PROFILE_PHOTO_BYTES = 100;
-export const MAX_PROFILE_PHOTO_BYTES = 2 * 1024 * 1024; // 2 MB per image
+export const MAX_PROFILE_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB max per image
 export const MIN_PROFILE_PHOTO_DIMENSION = 100;
 export const MAX_PROFILE_PHOTO_DIMENSION = 6000;
 export const MAX_PHOTOS_PER_PROFILE = 6;
@@ -19,6 +20,22 @@ export const MAX_PHOTOS_PER_PROFILE = 6;
 export interface ImageDimensions {
   width: number;
   height: number;
+}
+
+export type ValidatedPhotoResult =
+  | {
+      ok: true;
+      mimeType: AllowedScreenshotMime;
+      fileName: string | null;
+      sizeBytes: number;
+      width: number;
+      height: number;
+      imageData: string;
+    }
+  | { ok: false; error: string };
+
+export function buildVersionedPhotoUrl(photoId: string): string {
+  return `/api/profile/photo/${photoId}?v=${Date.now()}`;
 }
 
 function sanitizePhotoFileName(rawName?: string | null): string | null {
@@ -35,7 +52,6 @@ export function parseImageDimensions(
 ): ImageDimensions | null {
   if (mimeType === "image/png") {
     if (bytes.length < 24) return null;
-    // Verify IHDR chunk signature
     if (bytes.toString("ascii", 12, 16) !== "IHDR") return null;
     const width = bytes.readUInt32BE(16);
     const height = bytes.readUInt32BE(20);
@@ -50,12 +66,10 @@ export function parseImageDimensions(
         continue;
       }
       const marker = bytes[offset + 1];
-      // Standalone markers without length
       if (marker === 0xd8 || marker === 0xd9 || marker === 0x00 || (marker >= 0xd0 && marker <= 0xd7)) {
         offset += 2;
         continue;
       }
-      // Start of Scan - frame headers always precede SOS
       if (marker === 0xda) break;
       if (offset + 4 > bytes.length) break;
       const segmentLength = bytes.readUInt16BE(offset + 2);
@@ -104,31 +118,16 @@ export function parseImageDimensions(
   return null;
 }
 
-/** Validates uploaded profile photo bytes, MIME type, file size, and pixel dimensions. */
-export async function validateProfilePhotoFile(
-  file: Blob & { name?: string }
-): Promise<
-  | {
-      ok: true;
-      mimeType: AllowedScreenshotMime;
-      fileName: string | null;
-      sizeBytes: number;
-      width: number;
-      height: number;
-      imageData: string;
-    }
-  | { ok: false; error: string }
-> {
-  if (file.size < MIN_PROFILE_PHOTO_BYTES) {
+/** Validates uploaded profile photo bytes, MIME type, file size (up to 5 MB), and pixel dimensions. */
+export function validateProfilePhotoBuffer(
+  buffer: Buffer,
+  rawName?: string | null
+): ValidatedPhotoResult {
+  if (buffer.length < MIN_PROFILE_PHOTO_BYTES) {
     return { ok: false, error: "Selected image is empty or corrupted." };
   }
-  if (file.size > MAX_PROFILE_PHOTO_BYTES) {
-    return { ok: false, error: "Profile photo must be 2 MB or smaller." };
-  }
-
-  const buffer = Buffer.from(await file.arrayBuffer());
-  if (buffer.length < MIN_PROFILE_PHOTO_BYTES || buffer.length > MAX_PROFILE_PHOTO_BYTES) {
-    return { ok: false, error: "Profile photo must be between 100 B and 2 MB." };
+  if (buffer.length > MAX_PROFILE_PHOTO_BYTES) {
+    return { ok: false, error: "Profile photo must be 5 MB or smaller." };
   }
 
   const detectedMime = detectImageMimeFromBytes(buffer);
@@ -173,12 +172,70 @@ export async function validateProfilePhotoFile(
   return {
     ok: true,
     mimeType: detectedMime,
-    fileName: sanitizePhotoFileName(file.name),
+    fileName: sanitizePhotoFileName(rawName),
     sizeBytes: buffer.length,
     width: dimensions.width,
     height: dimensions.height,
     imageData: `data:${detectedMime};base64,${buffer.toString("base64")}`,
   };
+}
+
+/** Validates uploaded profile photo Blob/File up to 5 MB cleanly. */
+export async function validateProfilePhotoFile(
+  file: Blob & { name?: string }
+): Promise<ValidatedPhotoResult> {
+  if (file.size < MIN_PROFILE_PHOTO_BYTES) {
+    return { ok: false, error: "Selected image is empty or corrupted." };
+  }
+  if (file.size > MAX_PROFILE_PHOTO_BYTES) {
+    return { ok: false, error: "Profile photo must be 5 MB or smaller." };
+  }
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+  return validateProfilePhotoBuffer(buffer, file.name);
+}
+
+/** Reassembles and validates a multi-chunk uploaded photo stored temporarily in PhotoUploadChunk. */
+export async function assembleChunkedPhotoUpload(
+  userId: string,
+  uploadId: string
+): Promise<ValidatedPhotoResult> {
+  const chunks = await prisma.photoUploadChunk.findMany({
+    where: { userId, uploadId },
+    orderBy: { chunkIndex: "asc" },
+  });
+
+  if (chunks.length === 0) {
+    return { ok: false, error: "Upload session expired or not found. Please retry uploading." };
+  }
+
+  const expectedTotal = chunks[0].totalChunks;
+  if (expectedTotal < 1 || chunks.length !== expectedTotal) {
+    return {
+      ok: false,
+      error: "Uploaded photo chunks are incomplete. Please select your image and try again.",
+    };
+  }
+
+  for (let i = 0; i < chunks.length; i++) {
+    if (chunks[i].chunkIndex !== i) {
+      return { ok: false, error: "Uploaded photo chunks are out of order." };
+    }
+  }
+
+  const buffers = chunks.map((c) => Buffer.from(c.chunkBase64, "base64"));
+  const combined = Buffer.concat(buffers);
+
+  await prisma.photoUploadChunk.deleteMany({
+    where: {
+      OR: [
+        { userId, uploadId },
+        { createdAt: { lt: new Date(Date.now() - 60 * 60 * 1000) } },
+      ],
+    },
+  });
+
+  return validateProfilePhotoBuffer(combined, chunks[0].fileName);
 }
 
 export function decodeStoredProfilePhoto(dataUrl: string, expectedMime: string): Buffer | null {

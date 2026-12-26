@@ -80,30 +80,52 @@ export function DashboardView({
   const profile = user.profile;
   const completion = profile?.completionPercentage || 40;
   const plan = user.subscription?.plan?.name || "Free Chinar";
+  const defaultPlaceholderPhoto =
+    user.gender === "FEMALE"
+      ? "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400"
+      : "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400";
+  const primaryProfilePhotoUrl =
+    profile?.photos?.find((p: any) => p.isPrimary)?.url ||
+    profile?.photos?.[0]?.url ||
+    defaultPlaceholderPhoto;
 
   return (
     <div className="py-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
       {/* Welcome Header Card */}
       <div className="bg-gradient-to-r from-[#0F382A] via-[#164E3A] to-[#0B281E] text-white p-8 sm:p-10 rounded-3xl border border-amber-500/30 shadow-lg relative overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2.5">
-              <span className="text-xs font-bold uppercase tracking-widest text-amber-300 bg-emerald-950/80 px-3 py-1 rounded-full border border-amber-400/30">
-                Rishtay Apni Kashmiriyat Ke Saath
-              </span>
-              {profile?.isVerified && (
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-300 bg-amber-950/60 px-2.5 py-1 rounded-full border border-amber-400/40">
-                  <ShieldCheck className="w-3.5 h-3.5" /> Verified
-                </span>
-              )}
-            </div>
+          <div className="flex items-start sm:items-center gap-4 sm:gap-5">
+            <Link
+              href="/dashboard/profile/wizard"
+              title="Manage Profile Photos"
+              className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 border-amber-300 shadow-lg bg-emerald-950 shrink-0 block hover:opacity-95 transition-opacity"
+            >
+              <img
+                src={primaryProfilePhotoUrl}
+                alt={`${user.fullName} profile photo`}
+                className="w-full h-full object-cover"
+              />
+            </Link>
 
-            <h1 className="font-serif text-3xl sm:text-4xl font-bold text-amber-50">
-              Welcome back, {user.fullName}
-            </h1>
-            <p className="text-stone-300 text-sm">
-              {userAge} yrs • {profile?.district || "Kashmir"}, {profile?.highestEducation || "Graduate"} • {profile?.profession || "Member"}
-            </p>
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-xs font-bold uppercase tracking-widest text-amber-300 bg-emerald-950/80 px-3 py-1 rounded-full border border-amber-400/30">
+                  Rishtay Apni Kashmiriyat Ke Saath
+                </span>
+                {profile?.isVerified && (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-300 bg-amber-950/60 px-2.5 py-1 rounded-full border border-amber-400/40">
+                    <ShieldCheck className="w-3.5 h-3.5" /> Verified
+                  </span>
+                )}
+              </div>
+
+              <h1 className="font-serif text-3xl sm:text-4xl font-bold text-amber-50">
+                Welcome back, {user.fullName}
+              </h1>
+              <p className="text-stone-300 text-sm">
+                {userAge} yrs • {profile?.district || "Kashmir"}, {profile?.highestEducation || "Graduate"} • {profile?.profession || "Member"}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-3">

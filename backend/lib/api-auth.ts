@@ -11,8 +11,9 @@ const MAX_JSON_BODY_BYTES = 16384;
 const IPV4_OR_IPV6_REGEX = /^[0-9a-fA-F:.]{3,45}$/;
 
 export const NO_STORE_HEADERS = {
-  "Cache-Control": "no-store, no-cache, must-revalidate, private",
+  "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0, private",
   Pragma: "no-cache",
+  Expires: "0",
   "X-Content-Type-Options": "nosniff",
 } as const;
 
@@ -131,6 +132,7 @@ export async function parseSafeJsonObject(
 function withNoStoreHeaders(response: Response): Response {
   response.headers.set("Cache-Control", NO_STORE_HEADERS["Cache-Control"]);
   response.headers.set("Pragma", NO_STORE_HEADERS.Pragma);
+  response.headers.set("Expires", NO_STORE_HEADERS.Expires);
   response.headers.set("X-Content-Type-Options", NO_STORE_HEADERS["X-Content-Type-Options"]);
   return response;
 }

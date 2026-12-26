@@ -115,6 +115,7 @@ export interface DiscoverCardItem {
     id: string;
     userId: string;
     district: string;
+    primaryPhotoUrl?: string | null;
     user: {
       id: string;
       fullName: string;
@@ -136,40 +137,61 @@ export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
 
   let userShortlistedIds = new Set<string>();
   let unlockedProfileIds = new Set<string>();
+  const mutualPartnerUserIds = new Set<string>();
   let availableCredits = 0;
   let totalCreditsPurchased = 0;
   const excludedUserIds: string[] = [];
 
   if (session) {
     excludedUserIds.push(session.userId);
-    const [currentUser, shortlists, blocks, unlockedRecords] = await Promise.all([
-      prisma.user.findUnique({
-        where: { id: session.userId },
-        select: {
-          profileCreditsAvailable: true,
-          profileCreditsPurchased: true,
-        },
-      }),
-      prisma.shortlist.findMany({
-        where: { userId: session.userId },
-        select: { profileId: true },
-      }),
-      prisma.block.findMany({
-        where: {
-          OR: [{ blockerId: session.userId }, { blockedId: session.userId }],
-        },
-        select: { blockerId: true, blockedId: true },
-      }),
-      prisma.profileUnlock.findMany({
-        where: { userId: session.userId },
-        select: { targetProfileId: true },
-      }),
-    ]);
+    const [currentUser, shortlists, blocks, unlockedRecords, matches, acceptedInterests] =
+      await Promise.all([
+        prisma.user.findUnique({
+          where: { id: session.userId },
+          select: {
+            profileCreditsAvailable: true,
+            profileCreditsPurchased: true,
+          },
+        }),
+        prisma.shortlist.findMany({
+          where: { userId: session.userId },
+          select: { profileId: true },
+        }),
+        prisma.block.findMany({
+          where: {
+            OR: [{ blockerId: session.userId }, { blockedId: session.userId }],
+          },
+          select: { blockerId: true, blockedId: true },
+        }),
+        prisma.profileUnlock.findMany({
+          where: { userId: session.userId },
+          select: { targetProfileId: true },
+        }),
+        prisma.match.findMany({
+          where: {
+            OR: [{ user1Id: session.userId }, { user2Id: session.userId }],
+          },
+          select: { user1Id: true, user2Id: true },
+        }),
+        prisma.interest.findMany({
+          where: {
+            status: "ACCEPTED",
+            OR: [{ senderId: session.userId }, { receiverId: session.userId }],
+          },
+          select: { senderId: true, receiverId: true },
+        }),
+      ]);
 
     availableCredits = currentUser?.profileCreditsAvailable ?? 0;
     totalCreditsPurchased = currentUser?.profileCreditsPurchased ?? 0;
     userShortlistedIds = new Set(shortlists.map((s) => s.profileId));
     unlockedProfileIds = new Set(unlockedRecords.map((u) => u.targetProfileId));
+    for (const m of matches) {
+      mutualPartnerUserIds.add(m.user1Id === session.userId ? m.user2Id : m.user1Id);
+    }
+    for (const intr of acceptedInterests) {
+      mutualPartnerUserIds.add(intr.senderId === session.userId ? intr.receiverId : intr.senderId);
+    }
     for (const block of blocks) {
       excludedUserIds.push(
         block.blockerId === session.userId ? block.blockedId : block.blockerId
@@ -210,6 +232,13 @@ export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
       id: true,
       userId: true,
       district: true,
+      photoVisibility: true,
+      photos: {
+        where: { isApproved: true },
+        select: SAFE_PHOTO_SELECT,
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        take: 1,
+      },
       user: {
         select: {
           id: true,
@@ -234,19 +263,29 @@ export async function getDiscoverPageData(params: DiscoverFilters): Promise<{
       if (Number.isFinite(maxAgeNum) && age > maxAgeNum) return false;
       return true;
     })
-    .map((p) => ({
-      profile: {
-        id: p.id,
-        userId: p.userId,
-        district: p.district,
-        user: {
-          id: p.user.id,
-          fullName: p.user.fullName,
+    .map((p) => {
+      const isUnlocked = unlockedProfileIds.has(p.id);
+      const isSelf = session?.userId === p.userId;
+      const isMutual = mutualPartnerUserIds.has(p.userId);
+      const canShowPhoto =
+        (isUnlocked || isSelf) &&
+        (isSelf || p.photoVisibility === "ALL_MEMBERS" || isMutual);
+
+      return {
+        profile: {
+          id: p.id,
+          userId: p.userId,
+          district: p.district,
+          primaryPhotoUrl: canShowPhoto ? p.photos[0]?.url || null : null,
+          user: {
+            id: p.user.id,
+            fullName: p.user.fullName,
+          },
         },
-      },
-      isUnlocked: unlockedProfileIds.has(p.id),
-      initialShortlisted: userShortlistedIds.has(p.id),
-    }));
+        isUnlocked,
+        initialShortlisted: userShortlistedIds.has(p.id),
+      };
+    });
 
   return {
     currentUserId: session?.userId || null,

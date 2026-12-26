@@ -19,6 +19,7 @@ interface ProfileCardProps {
     id: string;
     userId: string;
     district: string;
+    primaryPhotoUrl?: string | null;
     user: {
       id: string;
       fullName: string;
@@ -105,13 +106,24 @@ export function ProfileCard({
             )}
           </div>
 
-          <div className="mt-5">
-            <p className="text-[11px] uppercase tracking-widest text-amber-300/90 font-semibold">
-              Profile Name
-            </p>
-            <h3 className="font-serif font-bold text-xl leading-snug text-white mt-0.5">
-              {profile.user.fullName}
-            </h3>
+          <div className="mt-5 flex items-center gap-3.5">
+            {(unlocked || isSelf) && profile.primaryPhotoUrl && (
+              <div className="w-14 h-14 rounded-2xl overflow-hidden border-2 border-amber-300 shadow-md bg-emerald-950 shrink-0">
+                <img
+                  src={profile.primaryPhotoUrl}
+                  alt={profile.user.fullName}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="text-[11px] uppercase tracking-widest text-amber-300/90 font-semibold">
+                Profile Name
+              </p>
+              <h3 className="font-serif font-bold text-xl leading-snug text-white mt-0.5 truncate">
+                {profile.user.fullName}
+              </h3>
+            </div>
           </div>
         </div>
 

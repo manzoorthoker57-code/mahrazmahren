@@ -1,9 +1,30 @@
+import { z } from "zod";
 import { prisma, SAFE_PHOTO_SELECT } from "@backend/lib/prisma";
-import { jsonError, jsonSuccess, withApiAuth } from "@backend/lib/api-auth";
+import {
+  jsonError,
+  jsonSuccess,
+  parseSafeJsonObject,
+  withApiAuth,
+} from "@backend/lib/api-auth";
 import {
   MAX_PHOTOS_PER_PROFILE,
+  assembleChunkedPhotoUpload,
+  buildVersionedPhotoUrl,
   validateProfilePhotoFile,
+  type ValidatedPhotoResult,
 } from "@backend/lib/photo-security";
+
+const chunkedFinalizeSchema = z
+  .object({
+    uploadId: z
+      .string()
+      .trim()
+      .regex(/^[a-zA-Z0-9_-]{8,64}$/, "Invalid upload session identifier."),
+    replacePhotoId: z.string().trim().min(1).max(64).optional().nullable(),
+    isPrimary: z.boolean().optional(),
+    caption: z.string().trim().max(120).optional().nullable(),
+  })
+  .strict();
 
 export const GET = withApiAuth(async (_req, _ctx, { session }) => {
   const profile = await prisma.matrimonialProfile.findUnique({
@@ -27,43 +48,62 @@ export const GET = withApiAuth(async (_req, _ctx, { session }) => {
 export const POST = withApiAuth(
   async (req, _ctx, { session }) => {
     const contentType = req.headers.get("content-type")?.toLowerCase() || "";
-    if (!contentType.includes("multipart/form-data")) {
-      return jsonError("Photo upload must use multipart/form-data.", 415);
-    }
+    let validation: ValidatedPhotoResult;
+    let caption: string | null = null;
+    let replacePhotoId: string | null = null;
+    let requestedPrimary = false;
 
-    let formData: FormData;
-    try {
-      formData = await req.formData();
-    } catch {
-      return jsonError("Unable to read uploaded photo form data.", 400);
-    }
+    if (contentType.includes("application/json")) {
+      const parsedBody = await parseSafeJsonObject(req, 8192);
+      if (!parsedBody.ok) {
+        return parsedBody.response;
+      }
+      const meta = chunkedFinalizeSchema.parse(parsedBody.data);
+      validation = await assembleChunkedPhotoUpload(session.userId, meta.uploadId);
+      caption = meta.caption || null;
+      replacePhotoId = meta.replacePhotoId || null;
+      requestedPrimary = Boolean(meta.isPrimary);
+    } else if (contentType.includes("multipart/form-data")) {
+      let formData: FormData;
+      try {
+        formData = await req.formData();
+      } catch {
+        return jsonError("Unable to read uploaded photo form data.", 400);
+      }
 
-    const fileEntry = formData.get("photo");
-    if (!(fileEntry instanceof Blob)) {
+      const fileEntry = formData.get("photo");
+      if (!(fileEntry instanceof Blob)) {
+        return jsonError(
+          "Please select a profile image file (JPG, JPEG, PNG, or WEBP).",
+          400
+        );
+      }
+
+      validation = await validateProfilePhotoFile(fileEntry);
+
+      const captionRaw = formData.get("caption");
+      caption =
+        typeof captionRaw === "string" && captionRaw.trim().length > 0
+          ? captionRaw.trim().slice(0, 120)
+          : null;
+
+      const replacePhotoIdRaw = formData.get("replacePhotoId");
+      replacePhotoId =
+        typeof replacePhotoIdRaw === "string" && replacePhotoIdRaw.trim().length > 0
+          ? replacePhotoIdRaw.trim()
+          : null;
+
+      requestedPrimary = formData.get("isPrimary") === "true";
+    } else {
       return jsonError(
-        "Please select a profile image file (JPG, JPEG, PNG, or WEBP).",
-        400
+        "Photo upload must use multipart/form-data or a chunked upload reference.",
+        415
       );
     }
 
-    const validation = await validateProfilePhotoFile(fileEntry);
     if (!validation.ok) {
       return jsonError(validation.error, 400);
     }
-
-    const captionRaw = formData.get("caption");
-    const caption =
-      typeof captionRaw === "string" && captionRaw.trim().length > 0
-        ? captionRaw.trim().slice(0, 120)
-        : null;
-
-    const replacePhotoIdRaw = formData.get("replacePhotoId");
-    const replacePhotoId =
-      typeof replacePhotoIdRaw === "string" && replacePhotoIdRaw.trim().length > 0
-        ? replacePhotoIdRaw.trim()
-        : null;
-
-    const requestedPrimary = formData.get("isPrimary") === "true";
 
     const profile = await prisma.matrimonialProfile.findUnique({
       where: { userId: session.userId },
@@ -100,7 +140,7 @@ export const POST = withApiAuth(
         return tx.profilePhoto.update({
           where: { id: target.id },
           data: {
-            url: `/api/profile/photo/${target.id}`,
+            url: buildVersionedPhotoUrl(target.id),
             imageData: validation.imageData,
             mimeType: validation.mimeType,
             fileName: validation.fileName,
@@ -168,7 +208,7 @@ export const POST = withApiAuth(
 
       return tx.profilePhoto.update({
         where: { id: created.id },
-        data: { url: `/api/profile/photo/${created.id}` },
+        data: { url: buildVersionedPhotoUrl(created.id) },
         select: SAFE_PHOTO_SELECT,
       });
     });
@@ -192,7 +232,7 @@ export const POST = withApiAuth(
   {
     rateLimit: {
       prefix: "profile_photo_upload",
-      maxRequests: 25,
+      maxRequests: 30,
       windowMs: 60 * 60 * 1000,
       errorMessage: "Too many photo uploads. Please wait before trying again.",
     },

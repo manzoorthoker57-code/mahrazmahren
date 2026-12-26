@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma, SAFE_PHOTO_SELECT } from "@backend/lib/prisma";
 import {
   ADMIN_ROLES,
@@ -9,9 +10,36 @@ import {
   withApiAuth,
 } from "@backend/lib/api-auth";
 import {
+  assembleChunkedPhotoUpload,
+  buildVersionedPhotoUrl,
   decodeStoredProfilePhoto,
   validateProfilePhotoFile,
+  type ValidatedPhotoResult,
 } from "@backend/lib/photo-security";
+
+const patchJsonSchema = z
+  .object({
+    isPrimary: z.boolean().optional(),
+    uploadId: z
+      .string()
+      .trim()
+      .regex(/^[a-zA-Z0-9_-]{8,64}$/)
+      .optional(),
+  })
+  .strict();
+
+function createBufferStream(buffer: Buffer): ReadableStream<Uint8Array> {
+  const CHUNK_SIZE = 512 * 1024;
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let offset = 0; offset < buffer.length; offset += CHUNK_SIZE) {
+        const slice = buffer.subarray(offset, Math.min(offset + CHUNK_SIZE, buffer.length));
+        controller.enqueue(new Uint8Array(slice));
+      }
+      controller.close();
+    },
+  });
+}
 
 export const GET = withApiAuth<{ params: Promise<{ id: string }> }>(
   async (_req, { params }, { session }) => {
@@ -125,13 +153,13 @@ export const GET = withApiAuth<{ params: Promise<{ id: string }> }>(
       return jsonError("Stored profile photo could not be decoded.", 404);
     }
 
-    return new NextResponse(new Uint8Array(buffer), {
+    return new NextResponse(createBufferStream(buffer), {
       status: 200,
       headers: {
         ...NO_STORE_HEADERS,
         "Content-Type": photo.mimeType,
+        "Content-Length": String(buffer.length),
         "Content-Disposition": "inline",
-        "X-Content-Type-Options": "nosniff",
       },
     });
   }
@@ -146,6 +174,7 @@ export const PATCH = withApiAuth<{ params: Promise<{ id: string }> }>(
       select: {
         id: true,
         profileId: true,
+        imageData: true,
         profile: { select: { userId: true } },
       },
     });
@@ -159,6 +188,7 @@ export const PATCH = withApiAuth<{ params: Promise<{ id: string }> }>(
     }
 
     const contentType = req.headers.get("content-type")?.toLowerCase() || "";
+    let replacementValidation: ValidatedPhotoResult | null = null;
 
     if (contentType.includes("multipart/form-data")) {
       let formData: FormData;
@@ -173,58 +203,73 @@ export const PATCH = withApiAuth<{ params: Promise<{ id: string }> }>(
         return jsonError("Please choose a replacement image file.", 400);
       }
 
-      const validation = await validateProfilePhotoFile(fileEntry);
-      if (!validation.ok) {
-        return jsonError(validation.error, 400);
+      replacementValidation = await validateProfilePhotoFile(fileEntry);
+    } else {
+      const parsedBody = await parseSafeJsonObject(req, 4096);
+      if (!parsedBody.ok) {
+        return parsedBody.response;
       }
 
-      const updated = await prisma.profilePhoto.update({
-        where: { id: existing.id },
-        data: {
-          url: `/api/profile/photo/${existing.id}`,
-          imageData: validation.imageData,
-          mimeType: validation.mimeType,
-          fileName: validation.fileName,
-          sizeBytes: validation.sizeBytes,
-          width: validation.width,
-          height: validation.height,
-          isApproved: true,
-        },
-        select: SAFE_PHOTO_SELECT,
-      });
+      const jsonInput = patchJsonSchema.parse(parsedBody.data);
 
-      const photos = await prisma.profilePhoto.findMany({
-        where: { profileId: existing.profileId },
-        select: SAFE_PHOTO_SELECT,
-        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
-      });
+      if (jsonInput.uploadId) {
+        replacementValidation = await assembleChunkedPhotoUpload(
+          session.userId,
+          jsonInput.uploadId
+        );
+      } else if (jsonInput.isPrimary === true) {
+        await prisma.$transaction(async (tx) => {
+          await tx.profilePhoto.updateMany({
+            where: { profileId: existing.profileId },
+            data: { isPrimary: false },
+          });
+          await tx.profilePhoto.update({
+            where: { id: existing.id },
+            data: {
+              isPrimary: true,
+              ...(existing.imageData
+                ? { url: buildVersionedPhotoUrl(existing.id) }
+                : {}),
+            },
+          });
+        });
 
-      return jsonSuccess({
-        success: true,
-        message: "Profile photo replaced successfully.",
-        photo: updated,
-        photos,
-      });
+        const photos = await prisma.profilePhoto.findMany({
+          where: { profileId: existing.profileId },
+          select: SAFE_PHOTO_SELECT,
+          orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        });
+
+        return jsonSuccess({
+          success: true,
+          message: "Primary profile photo updated.",
+          photos,
+        });
+      } else {
+        return jsonError(
+          "Specify isPrimary: true to set primary photo, or provide a replacement file.",
+          400
+        );
+      }
     }
 
-    const parsedBody = await parseSafeJsonObject(req, 4096);
-    if (!parsedBody.ok) {
-      return parsedBody.response;
+    if (!replacementValidation.ok) {
+      return jsonError(replacementValidation.error, 400);
     }
 
-    if (parsedBody.data.isPrimary !== true) {
-      return jsonError("Specify isPrimary: true to set primary photo, or send a replacement file.", 400);
-    }
-
-    await prisma.$transaction(async (tx) => {
-      await tx.profilePhoto.updateMany({
-        where: { profileId: existing.profileId },
-        data: { isPrimary: false },
-      });
-      await tx.profilePhoto.update({
-        where: { id: existing.id },
-        data: { isPrimary: true },
-      });
+    const updated = await prisma.profilePhoto.update({
+      where: { id: existing.id },
+      data: {
+        url: buildVersionedPhotoUrl(existing.id),
+        imageData: replacementValidation.imageData,
+        mimeType: replacementValidation.mimeType,
+        fileName: replacementValidation.fileName,
+        sizeBytes: replacementValidation.sizeBytes,
+        width: replacementValidation.width,
+        height: replacementValidation.height,
+        isApproved: true,
+      },
+      select: SAFE_PHOTO_SELECT,
     });
 
     const photos = await prisma.profilePhoto.findMany({
@@ -235,7 +280,8 @@ export const PATCH = withApiAuth<{ params: Promise<{ id: string }> }>(
 
     return jsonSuccess({
       success: true,
-      message: "Primary profile photo updated.",
+      message: "Profile photo replaced successfully.",
+      photo: updated,
       photos,
     });
   }
@@ -272,12 +318,17 @@ export const DELETE = withApiAuth<{ params: Promise<{ id: string }> }>(
         const nextPhoto = await tx.profilePhoto.findFirst({
           where: { profileId: existing.profileId },
           orderBy: { createdAt: "asc" },
-          select: { id: true },
+          select: { id: true, imageData: true },
         });
         if (nextPhoto) {
           await tx.profilePhoto.update({
             where: { id: nextPhoto.id },
-            data: { isPrimary: true },
+            data: {
+              isPrimary: true,
+              ...(nextPhoto.imageData
+                ? { url: buildVersionedPhotoUrl(nextPhoto.id) }
+                : {}),
+            },
           });
         }
       }
