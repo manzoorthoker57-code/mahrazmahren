@@ -225,7 +225,7 @@ export async function handleRegister(req: Request): Promise<NextResponse> {
           gender: validated.gender,
           currentCountry: validated.currentCountry,
           role: "USER",
-          status: "PENDING_APPROVAL",
+          status: "ACTIVE",
           isEmailVerified: false,
           isPhoneVerified: false,
           termsAccepted: true,
@@ -242,7 +242,7 @@ export async function handleRegister(req: Request): Promise<NextResponse> {
               profession: "Professional",
               fathersName: validated.fathersName || null,
               mothersName: validated.mothersName || null,
-              profileStatus: "PENDING_REVIEW",
+              profileStatus: "PUBLISHED",
               completionPercentage: 30,
               partnerPreference: {
                 create: {
@@ -297,9 +297,9 @@ export async function handleRegister(req: Request): Promise<NextResponse> {
         await tx.notification.create({
           data: {
             userId: primaryAdmin.id,
-            type: "SIGNUP_APPROVAL",
-            title: "New Member Awaiting Approval",
-            message: `${createdUser.fullName} (${createdUser.email}) submitted a registration for verification.`,
+            type: "NEW_REGISTRATION",
+            title: "New Member Registered",
+            message: `${createdUser.fullName} (${createdUser.email}) registered and is now active.`,
             link: "/admin",
           },
         });
@@ -323,8 +323,8 @@ export async function handleRegister(req: Request): Promise<NextResponse> {
     return NextResponse.json(
       {
         success: true,
-        pendingApproval: true,
-        message: `Registration submitted! An administrator at ${BRAND_NAME} will verify and approve your account before you can sign in.`,
+        pendingApproval: false,
+        message: `Registration successful! Welcome to ${BRAND_NAME}. Your account is active and you can sign in now.`,
         user: {
           id: user.id,
           email: user.email,

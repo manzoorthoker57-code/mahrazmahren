@@ -13,8 +13,6 @@ import {
   User,
   Phone,
   Calendar,
-  ShieldCheck,
-  Clock,
   CheckCircle2,
   AlertCircle,
   ArrowRight,
@@ -54,11 +52,6 @@ export default function RegisterView() {
   const [loading, setLoading] = useState(false);
   const submitLockRef = useRef(false);
   const [error, setError] = useState("");
-  const [submittedRequest, setSubmittedRequest] = useState<{
-    fullName: string;
-    email: string;
-    message: string;
-  } | null>(null);
 
   const calculateClientAge = (dobString: string) => {
     if (!dobString) return 0;
@@ -112,85 +105,24 @@ export default function RegisterView() {
         return;
       }
 
-      if (res.data?.pendingApproval) {
-        setSubmittedRequest({
-          fullName: res.data.user?.fullName || formData.fullName,
-          email: res.data.user?.email || formData.email,
-          message:
-            res.data.message ||
-            `Registration submitted for admin verification at ${BRAND_NAME}.`,
-        });
+      // Immediately sign in the newly registered customer account
+      const loginRes = await apiClient.post<{ user: { role: string } }>(
+        "/api/auth/login",
+        { email: formData.email.trim(), password: formData.password },
+        { toastSuccess: false, toastError: false }
+      );
+      if (loginRes.ok) {
+        router.replace("/dashboard/profile/wizard");
+        router.refresh();
         return;
       }
 
-      router.push("/dashboard/profile/wizard");
-      router.refresh();
+      router.replace("/login?registered=1");
     } finally {
       setLoading(false);
       submitLockRef.current = false;
     }
   };
-
-  if (submittedRequest) {
-    return (
-      <div className="min-h-[85vh] kv-parchment-tint flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
-        <div className="w-full max-w-xl bg-white p-8 sm:p-10 rounded-3xl kashmiri-border shadow-2xl space-y-6 text-center kv-animate-scale">
-          <div className="w-16 h-16 mx-auto rounded-2xl kashmiri-gradient text-amber-300 flex items-center justify-center shadow-lg border border-amber-400/40">
-            <Clock className="w-8 h-8" />
-          </div>
-
-          <div className="space-y-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-amber-800 bg-amber-100 px-3 py-1 rounded-full border border-amber-300/60">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Awaiting Admin Approval
-            </span>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-emerald-950">
-              JazakAllah Khair, {submittedRequest.fullName}
-            </h2>
-            <p className="text-sm text-stone-600 leading-relaxed max-w-md mx-auto">
-              {submittedRequest.message}
-            </p>
-          </div>
-
-          <div className="bg-[#FAF7F0] p-5 rounded-2xl border border-amber-300/40 text-left space-y-3">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-              Verification Progress • {submittedRequest.email}
-            </p>
-            <div className="space-y-2.5 text-xs">
-              <div className="flex items-center gap-2.5 text-emerald-900 font-semibold">
-                <CheckCircle2 className="w-4 h-4 text-emerald-700 flex-shrink-0" />
-                <span>1. Confidential application &amp; profile shell received</span>
-              </div>
-              <div className="flex items-center gap-2.5 text-amber-900 font-semibold">
-                <Clock className="w-4 h-4 text-amber-600 flex-shrink-0" />
-                <span>2. Administrator verification &amp; safety approval in queue</span>
-              </div>
-              <div className="flex items-center gap-2.5 text-stone-500">
-                <ShieldCheck className="w-4 h-4 text-stone-400 flex-shrink-0" />
-                <span>3. Account activated for discovery, matches &amp; private messaging</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-3 pt-2">
-            <Link
-              href="/login"
-              className="flex-1 py-3 px-5 rounded-xl font-bold text-sm text-amber-50 bg-[#0A2A1E] hover:bg-[#144634] transition-colors flex items-center justify-center gap-2"
-            >
-              Go to Sign In
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-            <Link
-              href="/"
-              className="flex-1 py-3 px-5 rounded-xl font-bold text-sm text-emerald-950 bg-stone-100 hover:bg-stone-200 transition-colors"
-            >
-              Return Home
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-[85vh] kv-parchment-tint flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
@@ -200,19 +132,11 @@ export default function RegisterView() {
             <BrandLogo size="md" />
           </div>
           <h2 className="font-serif text-2xl sm:text-3xl font-bold text-emerald-950 mt-4">
-            Apply for Membership
+            Register for Free
           </h2>
           <p className="text-xs sm:text-sm text-stone-500">
-            Confidential registration with administrator verification for genuine Kashmiri alliances
+            Create your {BRAND_NAME} account and start immediately
           </p>
-        </div>
-
-        <div className="p-3.5 bg-[#FAF7F0] border border-amber-300/60 rounded-2xl flex items-start gap-3 text-xs text-emerald-950">
-          <ShieldCheck className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
-          <span>
-            To protect family dignity and prevent fake accounts, all new signups undergo quick verification
-            and approval by a {BRAND_NAME} administrator before sign-in is enabled.
-          </span>
         </div>
 
         {error && (
@@ -474,14 +398,14 @@ export default function RegisterView() {
             disabled={loading || currentAge < 18}
             className="w-full py-3.5 px-4 rounded-xl font-bold text-amber-50 bg-[#0A2A1E] hover:bg-[#144634] disabled:opacity-60 transition-all shadow-lg flex items-center justify-center gap-2"
           >
-            {loading ? "Submitting Application..." : "Submit Application for Verification"}
+            {loading ? "Creating Account..." : "Register for Free"}
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>
 
         <div className="text-center pt-2">
           <p className="text-xs text-stone-600">
-            Already verified &amp; registered?{" "}
+            Already registered?{" "}
             <Link
               href="/login"
               className="font-bold text-emerald-900 hover:text-amber-700 underline underline-offset-4"

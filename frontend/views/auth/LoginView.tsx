@@ -7,7 +7,7 @@ import { apiClient } from "@frontend/lib/api-client";
 import { BRAND_NAME } from "@frontend/lib/brand";
 import { BrandLogo } from "@frontend/components/ui/BrandLogo";
 import { PasswordInput } from "@frontend/components/ui/PasswordInput";
-import { Mail, ArrowRight, AlertCircle, Clock, CheckCircle } from "lucide-react";
+import { Mail, ArrowRight, AlertCircle, CheckCircle } from "lucide-react";
 
 function LoginForm() {
   const router = useRouter();
@@ -56,8 +56,6 @@ function LoginForm() {
     }
   };
 
-  const isPendingApproval = error.toLowerCase().includes("awaiting administrator verification");
-
   return (
     <div className="min-h-[82vh] kv-parchment-tint flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
       <div className="w-full max-w-md space-y-7 bg-white p-8 sm:p-10 rounded-3xl kashmiri-border shadow-2xl kv-animate-fade-up">
@@ -69,47 +67,42 @@ function LoginForm() {
             Welcome Back
           </h2>
           <p className="text-xs sm:text-sm text-stone-500">
-            Sign in to your admin-verified Kashmiri matrimonial account
+            Sign in to your Kashmiri matrimonial account
           </p>
         </div>
 
         {registered && (
           <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-emerald-800 text-xs font-medium">
             <CheckCircle className="w-4 h-4 flex-shrink-0" />
-            <span>Account created successfully! Please sign in once verified.</span>
+            <span>Account created successfully! Sign in with your email or mobile number.</span>
           </div>
         )}
 
         {error && (
-          <div
-            className={`p-3.5 rounded-xl flex items-start gap-2.5 text-xs font-medium border ${
-              isPendingApproval
-                ? "bg-amber-50 border-amber-300 text-amber-950"
-                : "bg-red-50 border-red-200 text-red-800"
-            }`}
-          >
-            {isPendingApproval ? (
-              <Clock className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
-            ) : (
-              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-            )}
+          <div className="p-3.5 rounded-xl flex items-start gap-2.5 text-xs font-medium border bg-red-50 border-red-200 text-red-800">
+            <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
         )}
 
         <form onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
-              Email Address
+            <label
+              htmlFor="login-email"
+              className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5"
+            >
+              Email Address or Mobile Number
             </label>
             <div className="relative">
               <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
               <input
-                type="email"
+                id="login-email"
+                type="text"
+                autoComplete="username"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
+                placeholder="name@example.com or 94190XXXXX"
                 className="w-full pl-10 pr-3 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 focus:bg-white outline-hidden"
               />
             </div>

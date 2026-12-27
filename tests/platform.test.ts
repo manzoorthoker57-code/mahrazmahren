@@ -479,27 +479,32 @@ async function runTests() {
       createdUserId = signupData.user?.id || null;
 
       assert(signupRes.status === 201, "Signup returns 201 Created");
-      assert(signupData.pendingApproval === true, "Signup flags pendingApproval = true");
-      assert(!signupRes.headers.get("set-cookie"), "Pending signup does not issue session cookie");
+      assert(signupData.pendingApproval === false, "Signup flags pendingApproval = false");
+      assert(signupData.user?.status === "ACTIVE", "Signup returns ACTIVE user status");
 
-      const pendingDbUser = await prisma.user.findUnique({
+      const activeDbUser = await prisma.user.findUnique({
         where: { email: testEmail },
         include: { profile: true },
       });
       assert(
-        pendingDbUser?.status === "PENDING_APPROVAL",
-        "New signup persisted with status PENDING_APPROVAL"
+        activeDbUser?.status === "ACTIVE",
+        "New signup persisted immediately with status ACTIVE"
       );
       assert(
-        pendingDbUser?.profile?.profileStatus === "PENDING_REVIEW",
-        "New signup profile starts in PENDING_REVIEW"
+        activeDbUser?.profile?.profileStatus === "PUBLISHED",
+        "New signup profile starts PUBLISHED for immediate member access"
       );
       assert(
-        pendingDbUser?.profile?.profileCreatedBy === "PARENT",
+        activeDbUser?.profile?.profileCreatedBy === "PARENT",
         "Signup honors profileCreatedBy selection"
       );
 
-      const pendingLoginRes = await loginPost(
+      // Verify suspended accounts remain strictly blocked from logging in
+      await prisma.user.update({
+        where: { id: createdUserId! },
+        data: { status: "SUSPENDED" },
+      });
+      const suspendedLoginRes = await loginPost(
         new Request("http://localhost:3000/api/auth/login", {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Real-IP": "10.88.0.2" },
@@ -510,17 +515,22 @@ async function runTests() {
         }),
         {}
       );
-      const pendingLoginBody = await pendingLoginRes.json();
-      assert(pendingLoginRes.status === 403, "Login blocks PENDING_APPROVAL account with 403");
+      const suspendedLoginBody = await suspendedLoginRes.json();
+      assert(suspendedLoginRes.status === 403, "Login blocks SUSPENDED account with 403");
       assert(
-        String(pendingLoginBody.error || "").toLowerCase().includes("awaiting administrator verification"),
-        "Login explains admin verification requirement clearly"
+        String(suspendedLoginBody.error || "").toLowerCase().includes("suspended"),
+        "Login explains account suspension clearly"
       );
 
+      // Restore to ACTIVE and confirm suspended check isn't affecting Discover for active members
+      await prisma.user.update({
+        where: { id: createdUserId! },
+        data: { status: "ACTIVE" },
+      });
       const discoverFiltered = await getDiscoverPageData({ minAge: "20", maxAge: "40" });
       assert(
-        !discoverFiltered.items.some((item) => item.profile.userId === createdUserId),
-        "Unapproved pending signup never appears in public Discover directory"
+        discoverFiltered.items.some((item) => item.profile.userId === createdUserId),
+        "Active newly registered signup appears in Discover directory immediately"
       );
 
       const upgradeUnauthRes = await upgradePost(
@@ -637,8 +647,8 @@ async function runTests() {
         const simpleSignupBody = await simpleSignupRes.json();
         simpleUserId = simpleSignupBody.user?.id || null;
         assert(
-          simpleSignupRes.status === 201 && simpleSignupBody.pendingApproval === true,
-          "Registration accepts simple 5-character numeric password (12345) into approval queue"
+          simpleSignupRes.status === 201 && simpleSignupBody.pendingApproval === false,
+          "Registration accepts simple 5-character numeric password (12345) as immediately active"
         );
 
         const createdSimpleUser = await prisma.user.findUnique({
@@ -646,29 +656,25 @@ async function runTests() {
           select: { passwordHash: true, status: true },
         });
         assert(
-          Boolean(createdSimpleUser?.passwordHash) &&
+          createdSimpleUser?.status === "ACTIVE" &&
+            Boolean(createdSimpleUser?.passwordHash) &&
             createdSimpleUser?.passwordHash !== "12345" &&
             (await bcrypt.compare("12345", createdSimpleUser!.passwordHash)),
-          "Simple 5-character password (12345) is securely bcrypt-hashed and verifies cleanly"
+          "Simple 5-character password (12345) is securely bcrypt-hashed and active immediately"
         );
 
-        const simplePendingLogin = await loginPost(
+        const simplePhoneWrong = await loginPost(
           new Request("http://localhost:3000/api/auth/login", {
             method: "POST",
             headers: { "Content-Type": "application/json", "X-Real-IP": "10.88.0.6" },
-            body: JSON.stringify({ email: simpleEmail, password: "12345" }),
+            body: JSON.stringify({ email: "9419077881", password: "wrong" }),
           }),
           {}
         );
         assert(
-          simplePendingLogin.status === 403,
-          "Login enforces PENDING_APPROVAL check for 5-character signup before issuing session"
+          simplePhoneWrong.status === 401,
+          "Login by mobile number rejects wrong password with 401"
         );
-
-        await prisma.user.update({
-          where: { id: simpleUserId! },
-          data: { status: "ACTIVE" },
-        });
 
         const simpleLoginWrong = await loginPost(
           new Request("http://localhost:3000/api/auth/login", {
@@ -3222,7 +3228,7 @@ async function runTests() {
           regAdminEmail.subject === "New User Registration – Kashmir Vivah" &&
           regAdminEmail.text.includes("Tariq Ahmad Shah") &&
           regAdminEmail.text.includes(regEmail19) &&
-          regAdminEmail.text.includes("PENDING_APPROVAL") &&
+          regAdminEmail.text.includes("ACTIVE") &&
           regAdminEmail.text.includes("/admin") &&
           !regAdminEmail.text.includes("secretPass99") &&
           !regAdminEmail.html.includes("secretPass99"),
