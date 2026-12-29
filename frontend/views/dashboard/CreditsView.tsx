@@ -171,7 +171,18 @@ export function CreditsView({
                   className="p-3.5 rounded-2xl bg-[#FDFBF7] border border-stone-200 flex items-center justify-between gap-3 text-xs"
                 >
                   <div>
-                    <p className="font-semibold text-emerald-950">{entry.description}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-semibold text-emerald-950">{entry.description}</p>
+                      {entry.entryType === "ADMIN_FREE_CREDIT" ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-950 border border-amber-300">
+                          Free Credit
+                        </span>
+                      ) : entry.entryType === "PURCHASE_CREDIT" ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-sky-50 text-sky-900 border border-sky-200">
+                          Purchased
+                        </span>
+                      ) : null}
+                    </div>
                     <p className="text-[11px] text-stone-500">
                       {new Date(entry.createdAt).toLocaleString()} &middot; Balance after:{" "}
                       {entry.balanceAfter}

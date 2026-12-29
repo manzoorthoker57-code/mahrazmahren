@@ -47,6 +47,13 @@ interface CreditTransactionRow {
   } | null;
 }
 
+const FREE_CREDIT_REASON_PRESETS = [
+  "Welcome Bonus",
+  "Promotion",
+  "Customer Support",
+  "Special Gift",
+] as const;
+
 function generateIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `grant_${crypto.randomUUID()}`;
@@ -176,10 +183,10 @@ export function AdminCreditsPanel({
           <div>
             <h2 className="font-serif text-2xl font-bold text-emerald-950 flex items-center gap-2">
               <Coins className="w-6 h-6 text-amber-600" />
-              Send Credits to Customer
+              Send Free Credits
             </h2>
             <p className="text-xs text-stone-500 mt-1">
-              Super Admin exclusive • Duplicate-protected atomic ledger • Instant dashboard update
+              No payment required • Recorded as ADMIN_FREE_CREDIT • Distinct from purchased credits
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-bold">
@@ -295,13 +302,16 @@ export function AdminCreditsPanel({
                       ? ` • ${selectedUser.countryCode || "+91"} ${selectedUser.phone}`
                       : ""}
                   </p>
-                  <div className="pt-2 flex items-center gap-3 text-xs font-semibold">
+                  <div className="pt-2 flex flex-wrap items-center gap-3 text-xs font-semibold">
                     <span className="text-stone-600">
                       Current: <strong className="text-emerald-950">{selectedUser.profileCreditsAvailable}</strong>
                     </span>
                     <span className="text-stone-400">→</span>
                     <span className="text-emerald-800">
-                      Updated: <strong>{projectedBalance}</strong>
+                      New Balance: <strong>{projectedBalance}</strong>
+                    </span>
+                    <span className="text-[11px] font-normal text-stone-500">
+                      (Paid Purchased: {selectedUser.profileCreditsPurchased})
                     </span>
                   </div>
                 </div>
@@ -336,15 +346,31 @@ export function AdminCreditsPanel({
                   htmlFor="admin-credit-reason"
                   className="block text-xs font-bold uppercase tracking-wider text-stone-600 mb-1.5"
                 >
-                  Transaction Reason (Optional)
+                  Reason (Optional)
                 </label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {FREE_CREDIT_REASON_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setReason(preset)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                        reason === preset
+                          ? "bg-emerald-900 text-amber-200 border-emerald-900"
+                          : "bg-white text-stone-700 border-stone-300 hover:border-emerald-700"
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
                 <input
                   id="admin-credit-reason"
                   type="text"
                   maxLength={240}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="e.g. Manual bank verification / Goodwill bonus"
+                  placeholder="Welcome Bonus, Promotion, Customer Support, or custom note"
                   className="w-full p-2.5 bg-white border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-800 outline-hidden"
                 />
               </div>
@@ -356,7 +382,7 @@ export function AdminCreditsPanel({
               className="w-full py-3 px-4 rounded-xl bg-[#0F382A] hover:bg-[#164E3A] text-amber-200 font-bold text-sm disabled:opacity-50 transition-colors flex items-center justify-center gap-2 shadow-sm"
             >
               <Send className="w-4 h-4" />
-              Review &amp; Send Credits
+              Review &amp; Send Free Credits
             </button>
           </form>
         </div>
@@ -376,45 +402,60 @@ export function AdminCreditsPanel({
               <tr className="bg-stone-50 text-stone-600 uppercase tracking-wider border-b border-stone-200">
                 <th className="py-3 px-4 font-bold">Date &amp; Time</th>
                 <th className="py-3 px-4 font-bold">Customer</th>
+                <th className="py-3 px-4 font-bold">Type</th>
                 <th className="py-3 px-4 font-bold">Credits</th>
                 <th className="py-3 px-4 font-bold">Balance After</th>
                 <th className="py-3 px-4 font-bold">Reason / Description</th>
-                <th className="py-3 px-4 font-bold">Granted By</th>
+                <th className="py-3 px-4 font-bold">Issued By</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
               {transactions.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-stone-500">
+                  <td colSpan={7} className="py-8 text-center text-stone-500">
                     No credit transactions recorded yet.
                   </td>
                 </tr>
               ) : (
-                transactions.map((t) => (
-                  <tr key={t.id} className="hover:bg-stone-50/70">
-                    <td className="py-3 px-4 whitespace-nowrap text-stone-600">
-                      {new Date(t.createdAt).toLocaleString()}
-                    </td>
-                    <td className="py-3 px-4">
-                      <p className="font-semibold text-emerald-950">{t.user.fullName}</p>
-                      <p className="text-[11px] text-stone-500">{t.user.email}</p>
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold">
-                        +{t.delta}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 font-bold text-emerald-950 whitespace-nowrap">
-                      {t.balanceAfter}
-                    </td>
-                    <td className="py-3 px-4 text-stone-700 max-w-xs">
-                      {t.description}
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap text-stone-600">
-                      {t.createdByAdmin ? t.createdByAdmin.fullName : "Payment Approval"}
-                    </td>
-                  </tr>
-                ))
+                transactions.map((t) => {
+                  const isFree = t.entryType === "ADMIN_FREE_CREDIT";
+                  return (
+                    <tr key={t.id} className="hover:bg-stone-50/70">
+                      <td className="py-3 px-4 whitespace-nowrap text-stone-600">
+                        {new Date(t.createdAt).toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="font-semibold text-emerald-950">{t.user.fullName}</p>
+                        <p className="text-[11px] text-stone-500">{t.user.email}</p>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            isFree
+                              ? "bg-amber-100 text-amber-950 border border-amber-300"
+                              : "bg-sky-50 text-sky-900 border border-sky-200"
+                          }`}
+                        >
+                          {isFree ? "ADMIN_FREE_CREDIT" : "PURCHASE_CREDIT"}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold">
+                          +{t.delta}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 font-bold text-emerald-950 whitespace-nowrap">
+                        {t.balanceAfter}
+                      </td>
+                      <td className="py-3 px-4 text-stone-700 max-w-xs">
+                        {t.description}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap text-stone-600">
+                        {t.createdByAdmin ? t.createdByAdmin.fullName : "Payment Approval"}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -431,10 +472,10 @@ export function AdminCreditsPanel({
               </div>
               <div>
                 <h4 className="font-serif text-xl font-bold text-emerald-950">
-                  Confirm Credit Transfer
+                  Confirm Free Credit Transfer
                 </h4>
                 <p className="text-xs text-stone-500 mt-0.5">
-                  This action permanently logs a credit ledger entry.
+                  No payment required — recorded permanently as <strong>ADMIN_FREE_CREDIT</strong>.
                 </p>
               </div>
             </div>
@@ -482,7 +523,7 @@ export function AdminCreditsPanel({
                 className="px-5 py-2.5 rounded-xl bg-[#0F382A] hover:bg-[#164E3A] text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Send className="w-3.5 h-3.5" />
-                {sending ? "Sending Credits..." : `Confirm & Send +${parsedCredits}`}
+                {sending ? "Sending Free Credits..." : `Confirm & Send +${parsedCredits} Free`}
               </button>
             </div>
           </div>

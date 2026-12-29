@@ -3443,11 +3443,15 @@ async function runTests() {
     assert(
       creditRouteSrc.includes('const SUPER_ADMIN_ONLY = ["SUPER_ADMIN"] as const;') &&
         creditRouteSrc.includes("idempotencyKey") &&
-        creditRouteSrc.includes("ADMIN_CREDITS_GRANTED") &&
+        creditRouteSrc.includes('"ADMIN_FREE_CREDIT"') &&
+        creditRouteSrc.includes("ADMIN_FREE_CREDITS_GRANTED") &&
+        !creditRouteSrc.includes("profileCreditsPurchased: { increment") &&
         creditRouteSrc.includes('revalidatePath("/dashboard")') &&
-        creditPanelSrc.includes("Confirm Credit Transfer") &&
+        creditPanelSrc.includes("Send Free Credits") &&
+        creditPanelSrc.includes("Confirm Free Credit Transfer") &&
+        creditPanelSrc.includes("ADMIN_FREE_CREDIT") &&
         creditPanelSrc.includes("Permanent Credit Transaction History"),
-      "Send Credits API is restricted to SUPER_ADMIN, enforces DB idempotencyKey, logs audit/ledger, revalidates dashboard, and requires confirmation"
+      "Send Free Credits API is SUPER_ADMIN-only, records ADMIN_FREE_CREDIT without incrementing purchased credits, enforces idempotencyKey, and requires confirmation"
     );
 
     assert(
@@ -3460,7 +3464,7 @@ async function runTests() {
       "LoginView & RegisterView support single-click FormData submission with clean cookie navigation and no legacy brand fallback"
     );
 
-    // Real DB test for idempotencyKey uniqueness & atomic credit balance update
+    // Real DB test for ADMIN_FREE_CREDIT isolation from purchased credits & idempotencyKey uniqueness
     const ts20 = Date.now();
     const idemKey = `test_idem_${ts20}`;
     const target20 = await prisma.user.create({
@@ -3481,17 +3485,16 @@ async function runTests() {
         where: { id: target20.id },
         data: {
           profileCreditsAvailable: { increment: 5 },
-          profileCreditsPurchased: { increment: 5 },
         },
         select: { profileCreditsAvailable: true, profileCreditsPurchased: true },
       });
       await prisma.creditLedgerEntry.create({
         data: {
           userId: target20.id,
-          entryType: "PURCHASE_CREDIT",
+          entryType: "ADMIN_FREE_CREDIT",
           delta: 5,
           balanceAfter: updated.profileCreditsAvailable,
-          description: "Super Admin Credit Grant: QA Test",
+          description: "Free Admin Credit: Welcome Bonus",
           idempotencyKey: idemKey,
         },
       });
@@ -3500,7 +3503,7 @@ async function runTests() {
         await prisma.creditLedgerEntry.create({
           data: {
             userId: target20.id,
-            entryType: "PURCHASE_CREDIT",
+            entryType: "ADMIN_FREE_CREDIT",
             delta: 5,
             balanceAfter: 10,
             description: "Duplicate Attempt",
@@ -3512,9 +3515,9 @@ async function runTests() {
       }
       assert(
         updated.profileCreditsAvailable === 5 &&
-          updated.profileCreditsPurchased === 5 &&
+          updated.profileCreditsPurchased === 0 &&
           dupBlocked,
-        "Database enforces atomic balance update and blocks duplicate credit ledger idempotencyKey (P2002)"
+        "ADMIN_FREE_CREDIT increments available credits without inflating purchased count and blocks duplicate idempotencyKey (P2002)"
       );
     } finally {
       await prisma.user.deleteMany({ where: { id: target20.id } });

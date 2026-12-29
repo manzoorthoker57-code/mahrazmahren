@@ -53,6 +53,7 @@ enum PackagePurchaseStatus {
 enum CreditLedgerType {
   PURCHASE_CREDIT
   PROFILE_UNLOCK_DEBIT
+  ADMIN_FREE_CREDIT
 }
 
 model User {

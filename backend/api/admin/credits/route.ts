@@ -74,8 +74,9 @@ export const GET = withApiAuth(
       prisma.creditLedgerEntry.findMany({
         where: {
           OR: [
-            { createdByAdminId: { not: null } },
+            { entryType: "ADMIN_FREE_CREDIT" },
             { entryType: "PURCHASE_CREDIT" },
+            { createdByAdminId: { not: null } },
           ],
         },
         select: {
@@ -148,16 +149,16 @@ export const POST = withApiAuth(
     }
 
     const description = validated.reason
-      ? `Super Admin Credit Grant: ${validated.reason}`
-      : `Super Admin Credit Grant (${validated.credits} profile credit${validated.credits === 1 ? "" : "s"})`;
+      ? `Free Admin Credit: ${validated.reason}`
+      : `Free Admin Credit (+${validated.credits} profile credit${validated.credits === 1 ? "" : "s"})`;
 
     try {
       const result = await prisma.$transaction(async (tx) => {
+        // Only increment available credits — keep profileCreditsPurchased strictly for paid purchases
         const updatedUser = await tx.user.update({
           where: { id: targetUser.id },
           data: {
             profileCreditsAvailable: { increment: validated.credits },
-            profileCreditsPurchased: { increment: validated.credits },
           },
           select: {
             id: true,
@@ -174,7 +175,7 @@ export const POST = withApiAuth(
         const ledgerEntry = await tx.creditLedgerEntry.create({
           data: {
             userId: targetUser.id,
-            entryType: "PURCHASE_CREDIT",
+            entryType: "ADMIN_FREE_CREDIT",
             delta: validated.credits,
             balanceAfter: updatedUser.profileCreditsAvailable,
             description,
@@ -211,10 +212,10 @@ export const POST = withApiAuth(
         await tx.adminAuditLog.create({
           data: {
             adminId: session.userId,
-            action: "ADMIN_CREDITS_GRANTED",
+            action: "ADMIN_FREE_CREDITS_GRANTED",
             targetResource: targetUser.id,
             ipAddress: ip,
-            details: `Super Admin ${session.fullName} granted +${validated.credits} credit(s) to ${targetUser.fullName} (${targetUser.email}). Balance: ${targetUser.profileCreditsAvailable} → ${updatedUser.profileCreditsAvailable}.${validated.reason ? ` Reason: ${validated.reason}` : ""}`,
+            details: `Super Admin ${session.fullName} issued +${validated.credits} FREE credit(s) (ADMIN_FREE_CREDIT, no payment) to ${targetUser.fullName} (${targetUser.email}). Balance: ${targetUser.profileCreditsAvailable} → ${updatedUser.profileCreditsAvailable}.${validated.reason ? ` Reason: ${validated.reason}` : ""}`,
           },
         });
 
@@ -222,8 +223,8 @@ export const POST = withApiAuth(
           data: {
             userId: targetUser.id,
             type: "CREDITS_ADDED",
-            title: "Profile Credits Added!",
-            message: `You received ${validated.credits} profile credit${validated.credits === 1 ? "" : "s"} from ${BRAND_NAME}. Updated balance: ${updatedUser.profileCreditsAvailable}.${validated.reason ? ` Note: ${validated.reason}` : ""}`,
+            title: "Free Profile Credits Added!",
+            message: `You received ${validated.credits} free profile credit${validated.credits === 1 ? "" : "s"} from ${BRAND_NAME}. Updated balance: ${updatedUser.profileCreditsAvailable}.${validated.reason ? ` Reason: ${validated.reason}` : ""}`,
             link: "/dashboard/credits",
           },
         });
@@ -242,7 +243,7 @@ export const POST = withApiAuth(
       return jsonSuccess(
         {
           success: true,
-          message: `Sent ${validated.credits} credit${validated.credits === 1 ? "" : "s"} to ${result.updatedUser.fullName}. New balance: ${result.updatedUser.profileCreditsAvailable}.`,
+          message: `Sent ${validated.credits} free credit${validated.credits === 1 ? "" : "s"} to ${result.updatedUser.fullName}. New balance: ${result.updatedUser.profileCreditsAvailable}.`,
           customer: result.updatedUser,
           transaction: result.ledgerEntry,
         },
