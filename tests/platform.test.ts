@@ -2537,8 +2537,9 @@ async function runTests() {
       layoutSrc.includes("Suspense") &&
         layoutSrc.includes("<LayoutHeader") &&
         authSrc.includes("requestCache") &&
-        loginViewSrc.includes("router.prefetch") &&
+        loginViewSrc.includes("window.location.assign") &&
         loginViewSrc.includes("submitLockRef") &&
+        loginViewSrc.includes("new FormData") &&
         adminClientSrc16.includes('next/dynamic') &&
         !adminClientSrc16.includes("prompt(") &&
         !settingsSrc.includes("prompt(") &&
@@ -3371,7 +3372,7 @@ async function runTests() {
         ? "SENT"
         : "SKIPPED_UNCONFIGURED";
       assert(
-        DEFAULT_SUPER_ADMIN_EMAIL === "manzoorthoker1@gmail.com" &&
+        DEFAULT_SUPER_ADMIN_EMAIL === "manzoorthoker57@gmail.com" &&
           indepRes.emailResult.status === "SENT" &&
           indepRes.mobileResults.every((r) => r.status === expectedMobileStatus) &&
           payRes.emailResult.status === "SENT" &&
@@ -3379,7 +3380,7 @@ async function runTests() {
           Boolean(payEmailRecord?.text.includes(`UTR${ts19}`)) &&
           payRes.mobileResults.every((r) => r.status === expectedMobileStatus) &&
           DEFAULT_ADMIN_PHONES.length === 2,
-        "Admin email (manzoorthoker1@gmail.com) & payment email alerts work independently while unconfigured SMS/WhatsApp records SKIPPED_UNCONFIGURED"
+        "Admin email (manzoorthoker57@gmail.com) & payment email alerts work independently while unconfigured SMS/WhatsApp records SKIPPED_UNCONFIGURED"
       );
 
       // Verify UI forms include Father's Name and Mother's Name
@@ -3413,6 +3414,110 @@ async function runTests() {
           where: { id: { in: testUserIds } },
         });
       }
+    }
+  }
+
+  console.log("\n▶️  20. Super Admin Send Credits, Idempotency & First-Click Auth Tests:");
+  {
+    const creditRouteSrc = readFileSync(
+      join(process.cwd(), "backend/api/admin/credits/route.ts"),
+      "utf8"
+    );
+    const creditPanelSrc = readFileSync(
+      join(process.cwd(), "frontend/components/admin/AdminCreditsPanel.tsx"),
+      "utf8"
+    );
+    const regViewSrc20 = readFileSync(
+      join(process.cwd(), "frontend/views/auth/RegisterView.tsx"),
+      "utf8"
+    );
+    const loginViewSrc20 = readFileSync(
+      join(process.cwd(), "frontend/views/auth/LoginView.tsx"),
+      "utf8"
+    );
+    const authLibSrc20 = readFileSync(
+      join(process.cwd(), "backend/lib/auth.ts"),
+      "utf8"
+    );
+
+    assert(
+      creditRouteSrc.includes('const SUPER_ADMIN_ONLY = ["SUPER_ADMIN"] as const;') &&
+        creditRouteSrc.includes("idempotencyKey") &&
+        creditRouteSrc.includes("ADMIN_CREDITS_GRANTED") &&
+        creditRouteSrc.includes('revalidatePath("/dashboard")') &&
+        creditPanelSrc.includes("Confirm Credit Transfer") &&
+        creditPanelSrc.includes("Permanent Credit Transaction History"),
+      "Send Credits API is restricted to SUPER_ADMIN, enforces DB idempotencyKey, logs audit/ledger, revalidates dashboard, and requires confirmation"
+    );
+
+    assert(
+      !loginViewSrc20.includes("router.prefetch") &&
+        loginViewSrc20.includes("window.location.assign") &&
+        loginViewSrc20.includes("new FormData") &&
+        regViewSrc20.includes("window.location.assign") &&
+        regViewSrc20.includes("new FormData") &&
+        !authLibSrc20.toLowerCase().includes("mahraz-mahren"),
+      "LoginView & RegisterView support single-click FormData submission with clean cookie navigation and no legacy brand fallback"
+    );
+
+    // Real DB test for idempotencyKey uniqueness & atomic credit balance update
+    const ts20 = Date.now();
+    const idemKey = `test_idem_${ts20}`;
+    const target20 = await prisma.user.create({
+      data: {
+        email: `credit.test.${ts20}@example.com`,
+        phone: `9155${String(ts20).slice(-6)}`,
+        fullName: "Credit Test Customer",
+        gender: "MALE",
+        dateOfBirth: new Date("1995-05-05T00:00:00Z"),
+        passwordHash: await bcrypt.hash("test12345", 10),
+        role: "USER",
+        status: "ACTIVE",
+      },
+    });
+
+    try {
+      const updated = await prisma.user.update({
+        where: { id: target20.id },
+        data: {
+          profileCreditsAvailable: { increment: 5 },
+          profileCreditsPurchased: { increment: 5 },
+        },
+        select: { profileCreditsAvailable: true, profileCreditsPurchased: true },
+      });
+      await prisma.creditLedgerEntry.create({
+        data: {
+          userId: target20.id,
+          entryType: "PURCHASE_CREDIT",
+          delta: 5,
+          balanceAfter: updated.profileCreditsAvailable,
+          description: "Super Admin Credit Grant: QA Test",
+          idempotencyKey: idemKey,
+        },
+      });
+      let dupBlocked = false;
+      try {
+        await prisma.creditLedgerEntry.create({
+          data: {
+            userId: target20.id,
+            entryType: "PURCHASE_CREDIT",
+            delta: 5,
+            balanceAfter: 10,
+            description: "Duplicate Attempt",
+            idempotencyKey: idemKey,
+          },
+        });
+      } catch (err: any) {
+        dupBlocked = err?.code === "P2002";
+      }
+      assert(
+        updated.profileCreditsAvailable === 5 &&
+          updated.profileCreditsPurchased === 5 &&
+          dupBlocked,
+        "Database enforces atomic balance update and blocks duplicate credit ledger idempotencyKey (P2002)"
+      );
+    } finally {
+      await prisma.user.deleteMany({ where: { id: target20.id } });
     }
   }
 

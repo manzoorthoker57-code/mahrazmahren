@@ -43,6 +43,13 @@ const AdminEditUserModal = dynamic(
     ),
   { ssr: false }
 );
+const AdminCreditsPanel = dynamic(
+  () =>
+    import("@frontend/components/admin/AdminCreditsPanel").then(
+      (mod) => mod.AdminCreditsPanel
+    ),
+  { ssr: false }
+);
 const AdminDeleteUserModal = dynamic(
   () =>
     import("@frontend/components/admin/AdminDeleteUserModal").then(
@@ -95,7 +102,7 @@ export function AdminDashboardClient({
 }: AdminDashboardClientProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<
-    "overview" | "approvals" | "payments" | "users" | "moderation" | "reports" | "inquiries" | "audit"
+    "overview" | "approvals" | "payments" | "credits" | "users" | "moderation" | "reports" | "inquiries" | "audit"
   >("overview");
 
   const [pendingApprovals, setPendingApprovals] = useState(initialPendingApprovals);
@@ -462,6 +469,9 @@ export function AdminDashboardClient({
           { id: "overview", label: "Overview & Metrics" },
           { id: "approvals", label: `Approval Queue (${pendingApprovals.length})` },
           { id: "payments", label: `Payment Verifications (${pendingPackagePayments.length})` },
+          ...(adminRole === "SUPER_ADMIN"
+            ? [{ id: "credits", label: "Send Credits" }]
+            : []),
           { id: "users", label: `User Directory (${users.length})` },
           { id: "moderation", label: "Profile Moderation Desk" },
           { id: "reports", label: `Reports (${reports.length})` },
@@ -1677,6 +1687,25 @@ export function AdminDashboardClient({
             </div>
           </div>
         </div>
+      )}
+
+      {/* SUPER ADMIN SEND CREDITS TAB */}
+      {activeTab === "credits" && adminRole === "SUPER_ADMIN" && (
+        <AdminCreditsPanel
+          onCustomerBalanceUpdated={(userId, available, purchased) => {
+            setUsers((prev) =>
+              prev.map((u) =>
+                u.id === userId
+                  ? {
+                      ...u,
+                      profileCreditsAvailable: available,
+                      profileCreditsPurchased: purchased,
+                    }
+                  : u
+              )
+            );
+          }}
+        />
       )}
 
       {/* Non-blocking Report Resolution Modal */}

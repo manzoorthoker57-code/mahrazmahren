@@ -50,6 +50,7 @@ export default function RegisterView() {
   });
 
   const [loading, setLoading] = useState(false);
+  const [statusLabel, setStatusLabel] = useState("Creating Account...");
   const submitLockRef = useRef(false);
   const [error, setError] = useState("");
 
@@ -68,14 +69,25 @@ export default function RegisterView() {
   const currentAge = calculateClientAge(formData.dateOfBirth);
   const meetsPasswordLength = formData.password.length >= 5;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitLockRef.current) return;
     submitLockRef.current = true;
     setLoading(true);
+    setStatusLabel("Creating Account...");
     setError("");
 
-    if (currentAge < 18) {
+    const fd = new FormData(e.currentTarget);
+    const resolvedFullName = String(fd.get("fullName") ?? formData.fullName).trim();
+    const resolvedEmail = String(fd.get("email") ?? formData.email).trim();
+    const resolvedPhone = String(fd.get("phone") ?? formData.phone).trim();
+    const resolvedPassword = String(fd.get("password") ?? formData.password);
+    const resolvedDob = String(fd.get("dateOfBirth") ?? formData.dateOfBirth);
+    const resolvedFathersName = String(fd.get("fathersName") ?? formData.fathersName).trim();
+    const resolvedMothersName = String(fd.get("mothersName") ?? formData.mothersName).trim();
+    const resolvedAge = calculateClientAge(resolvedDob);
+
+    if (resolvedAge < 18) {
       const msg = "You must be at least 18 years old to register.";
       setError(msg);
       toast.error(msg);
@@ -84,7 +96,7 @@ export default function RegisterView() {
       return;
     }
 
-    if (formData.password.length < 5) {
+    if (resolvedPassword.length < 5) {
       const msg = "Password must be at least 5 characters.";
       setError(msg);
       toast.error(msg);
@@ -96,29 +108,36 @@ export default function RegisterView() {
     try {
       const payload = {
         ...formData,
-        fathersName: formData.fathersName.trim(),
-        mothersName: formData.mothersName.trim(),
+        fullName: resolvedFullName,
+        email: resolvedEmail,
+        phone: resolvedPhone,
+        password: resolvedPassword,
+        dateOfBirth: resolvedDob,
+        fathersName: resolvedFathersName,
+        mothersName: resolvedMothersName,
       };
       const res = await apiClient.post<RegisterResponseData>("/api/auth/register", payload);
       if (!res.ok) {
         setError(res.error || "Failed to register.");
+        setLoading(false);
+        submitLockRef.current = false;
         return;
       }
 
-      // Immediately sign in the newly registered customer account
+      setStatusLabel("Signing You In...");
       const loginRes = await apiClient.post<{ user: { role: string } }>(
         "/api/auth/login",
-        { email: formData.email.trim(), password: formData.password },
+        { email: resolvedEmail, password: resolvedPassword },
         { toastSuccess: false, toastError: false }
       );
       if (loginRes.ok) {
-        router.replace("/dashboard/profile/wizard");
-        router.refresh();
+        window.location.assign("/dashboard/profile/wizard");
         return;
       }
 
       router.replace("/login?registered=1");
-    } finally {
+    } catch {
+      setError("Network error while creating your account. Please try again.");
       setLoading(false);
       submitLockRef.current = false;
     }
@@ -155,6 +174,7 @@ export default function RegisterView() {
               <div className="relative">
                 <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
                 <input
+                  name="fullName"
                   type="text"
                   required
                   value={formData.fullName}
@@ -194,6 +214,7 @@ export default function RegisterView() {
               <div className="relative">
                 <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
                 <input
+                  name="email"
                   type="email"
                   required
                   value={formData.email}
@@ -223,6 +244,7 @@ export default function RegisterView() {
                 <div className="relative flex-1">
                   <Phone className="w-4 h-4 text-stone-400 absolute left-3 top-3.5" />
                   <input
+                    name="phone"
                     type="tel"
                     required
                     value={formData.phone}
@@ -273,6 +295,7 @@ export default function RegisterView() {
               <div className="relative">
                 <Calendar className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
                 <input
+                  name="dateOfBirth"
                   type="date"
                   required
                   value={formData.dateOfBirth}
@@ -298,6 +321,7 @@ export default function RegisterView() {
                 <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
                 <input
                   id="register-fathers-name"
+                  name="fathersName"
                   type="text"
                   maxLength={80}
                   value={formData.fathersName}
@@ -319,6 +343,7 @@ export default function RegisterView() {
                 <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
                 <input
                   id="register-mothers-name"
+                  name="mothersName"
                   type="text"
                   maxLength={80}
                   value={formData.mothersName}
@@ -398,7 +423,7 @@ export default function RegisterView() {
             disabled={loading || currentAge < 18}
             className="w-full py-3.5 px-4 rounded-xl font-bold text-amber-50 bg-[#0A2A1E] hover:bg-[#144634] disabled:opacity-60 transition-all shadow-lg flex items-center justify-center gap-2"
           >
-            {loading ? "Creating Account..." : "Register for Free"}
+            {loading ? statusLabel : "Register for Free"}
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>

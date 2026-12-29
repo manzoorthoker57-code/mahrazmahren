@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect, useRef, Suspense } from "react";
+import { useState, useRef, Suspense } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { apiClient } from "@frontend/lib/api-client";
 import { BRAND_NAME } from "@frontend/lib/brand";
 import { BrandLogo } from "@frontend/components/ui/BrandLogo";
@@ -10,7 +10,6 @@ import { PasswordInput } from "@frontend/components/ui/PasswordInput";
 import { Mail, ArrowRight, AlertCircle, CheckCircle } from "lucide-react";
 
 function LoginForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const registered = searchParams.get("registered");
 
@@ -20,26 +19,34 @@ function LoginForm() {
   const [error, setError] = useState("");
   const submitLockRef = useRef(false);
 
-  useEffect(() => {
-    router.prefetch("/dashboard");
-    router.prefetch("/admin");
-  }, [router]);
-
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitLockRef.current) return;
     submitLockRef.current = true;
     setLoading(true);
     setError("");
 
+    const fd = new FormData(e.currentTarget);
+    const resolvedEmail = String(fd.get("email") ?? email).trim();
+    const resolvedPassword = String(fd.get("password") ?? password);
+
+    if (!resolvedEmail || !resolvedPassword) {
+      setError("Please enter your email/mobile number and password.");
+      setLoading(false);
+      submitLockRef.current = false;
+      return;
+    }
+
     try {
       const res = await apiClient.post<{ user: { role: string } }>("/api/auth/login", {
-        email,
-        password,
+        email: resolvedEmail,
+        password: resolvedPassword,
       });
 
       if (!res.ok || !res.data) {
         setError(res.error || "Failed to log in.");
+        setLoading(false);
+        submitLockRef.current = false;
         return;
       }
 
@@ -48,9 +55,10 @@ function LoginForm() {
         role === "ADMIN" || role === "SUPER_ADMIN" || role === "MODERATOR"
           ? "/admin"
           : "/dashboard";
-      router.replace(target);
-      router.refresh();
-    } finally {
+      // Single clean navigation with the newly set HttpOnly session cookie avoids stale prefetched redirects
+      window.location.assign(target);
+    } catch {
+      setError("Network error while signing in. Please try again.");
       setLoading(false);
       submitLockRef.current = false;
     }
@@ -97,6 +105,7 @@ function LoginForm() {
               <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
               <input
                 id="login-email"
+                name="email"
                 type="text"
                 autoComplete="username"
                 required

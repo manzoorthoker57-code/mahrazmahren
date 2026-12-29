@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
 import { BRAND_NAME } from "@frontend/lib/brand";
 
-export const DEFAULT_SUPER_ADMIN_EMAIL = "manzoorthoker1@gmail.com";
+export const DEFAULT_SUPER_ADMIN_EMAIL = "manzoorthoker57@gmail.com";
 export const DEFAULT_ADMIN_PHONES = ["7006251055", "6006319966"] as const;
 
 export interface OutboundEmailPayload {

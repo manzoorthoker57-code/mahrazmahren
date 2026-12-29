@@ -4,7 +4,7 @@ import { cache } from "react";
 import jwt from "jsonwebtoken";
 import { prisma, SAFE_PHOTO_SELECT } from "./prisma";
 
-const DEV_FALLBACK_JWT_SECRET = "mahraz-mahren-super-secret-jwt-key-2026-kashmiriyat";
+const DEV_FALLBACK_JWT_SECRET = "kashmir-vivah-super-secret-jwt-key-2026-kashmiriyat";
 const SESSION_COOKIE_NAME = "mm_session";
 
 function getJwtSecret(): string {

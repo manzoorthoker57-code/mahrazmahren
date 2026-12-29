@@ -573,6 +573,7 @@ model CreditLedgerEntry {
   balanceAfter      Int
   description       String
   purchasePaymentId String?                 @unique
+  idempotencyKey    String?                 @unique
   targetProfileId   String?
   createdByAdminId  String?
   createdAt         DateTime                @default(now())
