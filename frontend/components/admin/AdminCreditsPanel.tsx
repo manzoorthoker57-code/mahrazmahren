@@ -62,8 +62,10 @@ function generateIdempotencyKey(): string {
 }
 
 export function AdminCreditsPanel({
+  initialSelectedUser = null,
   onCustomerBalanceUpdated,
 }: {
+  initialSelectedUser?: CustomerCreditRow | null;
   onCustomerBalanceUpdated?: (
     userId: string,
     available: number,
@@ -74,7 +76,9 @@ export function AdminCreditsPanel({
   const [loading, setLoading] = useState(true);
   const [customers, setCustomers] = useState<CustomerCreditRow[]>([]);
   const [transactions, setTransactions] = useState<CreditTransactionRow[]>([]);
-  const [selectedUser, setSelectedUser] = useState<CustomerCreditRow | null>(null);
+  const [selectedUser, setSelectedUser] = useState<CustomerCreditRow | null>(
+    initialSelectedUser
+  );
   const [creditsInput, setCreditsInput] = useState("1");
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");

@@ -28,6 +28,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Coins,
 } from "lucide-react";
 const AdminUserDetailsModal = dynamic(
   () =>
@@ -84,6 +85,38 @@ interface AdminDashboardClientProps {
   plans: any[];
   adminRole: string;
   currentAdminId?: string;
+  initialTab?: string;
+}
+
+type AdminTabId =
+  | "overview"
+  | "approvals"
+  | "payments"
+  | "credits"
+  | "users"
+  | "moderation"
+  | "reports"
+  | "inquiries"
+  | "audit";
+
+const ALLOWED_ADMIN_TABS: AdminTabId[] = [
+  "overview",
+  "approvals",
+  "payments",
+  "credits",
+  "users",
+  "moderation",
+  "reports",
+  "inquiries",
+  "audit",
+];
+
+function resolveInitialAdminTab(rawTab: string | undefined, adminRole: string): AdminTabId {
+  if (!rawTab) return "overview";
+  const normalized = rawTab.trim().toLowerCase() as AdminTabId;
+  if (!ALLOWED_ADMIN_TABS.includes(normalized)) return "overview";
+  if (normalized === "credits" && adminRole !== "SUPER_ADMIN") return "overview";
+  return normalized;
 }
 
 const USERS_PAGE_SIZE = 10;
@@ -99,11 +132,13 @@ export function AdminDashboardClient({
   plans,
   adminRole,
   currentAdminId,
+  initialTab,
 }: AdminDashboardClientProps) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<
-    "overview" | "approvals" | "payments" | "credits" | "users" | "moderation" | "reports" | "inquiries" | "audit"
-  >("overview");
+  const [activeTab, setActiveTab] = useState<AdminTabId>(() =>
+    resolveInitialAdminTab(initialTab, adminRole)
+  );
+  const [preselectedCreditUser, setPreselectedCreditUser] = useState<any | null>(null);
 
   const [pendingApprovals, setPendingApprovals] = useState(initialPendingApprovals);
   const [packagePayments, setPackagePayments] = useState(initialPackagePayments);
@@ -464,37 +499,71 @@ export function AdminDashboardClient({
   return (
     <div className="space-y-6">
       {/* Top Tabs Bar */}
-      <div className="flex border-b border-stone-200 overflow-x-auto gap-2">
+      <div className="flex flex-wrap items-center border-b border-stone-200 gap-1.5 sm:gap-2 pb-1">
         {[
           { id: "overview", label: "Overview & Metrics" },
           { id: "approvals", label: `Approval Queue (${pendingApprovals.length})` },
           { id: "payments", label: `Payment Verifications (${pendingPackagePayments.length})` },
           ...(adminRole === "SUPER_ADMIN"
-            ? [{ id: "credits", label: "Send Credits" }]
+            ? [{ id: "credits", label: "Send Free Credits", highlight: true }]
             : []),
           { id: "users", label: `User Directory (${users.length})` },
           { id: "moderation", label: "Profile Moderation Desk" },
           { id: "reports", label: `Reports (${reports.length})` },
           { id: "inquiries", label: `Inquiries (${inquiries.length})` },
           { id: "audit", label: "Audit Logs" },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id as any)}
-            className={`py-3 px-5 text-xs font-bold whitespace-nowrap border-b-2 transition-all ${
-              activeTab === tab.id
-                ? "border-[#0F382A] text-emerald-950 font-serif text-sm"
-                : "border-transparent text-stone-500 hover:text-stone-900"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+        ].map((tab) => {
+          const isHighlight = "highlight" in tab && Boolean(tab.highlight);
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id as AdminTabId)}
+              className={`py-2.5 px-3.5 sm:px-4 text-xs font-bold whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                isHighlight
+                  ? isActive
+                    ? "rounded-xl bg-[#0F382A] text-amber-300 border border-amber-400/50 shadow-xs"
+                    : "rounded-xl bg-amber-50 text-emerald-950 border border-amber-300 hover:bg-amber-100"
+                  : isActive
+                  ? "border-b-2 border-[#0F382A] text-emerald-950 font-serif text-sm"
+                  : "border-b-2 border-transparent text-stone-500 hover:text-stone-900"
+              }`}
+            >
+              {isHighlight && <Coins className="w-3.5 h-3.5 text-amber-600" />}
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* OVERVIEW TAB */}
       {activeTab === "overview" && (
         <div className="space-y-8">
+          {adminRole === "SUPER_ADMIN" && (
+            <div className="bg-amber-50/90 border border-amber-300 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+              <div className="flex items-start gap-3">
+                <Coins className="w-5 h-5 text-amber-700 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-serif font-bold text-base text-emerald-950">
+                    Send Free Credits to Any Customer
+                  </p>
+                  <p className="text-xs text-stone-600">
+                    Grant complimentary profile unlock credits immediately without payment. Recorded as{" "}
+                    <strong>ADMIN_FREE_CREDIT</strong> in the ledger.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab("credits")}
+                className="px-5 py-2.5 rounded-xl font-bold text-xs text-amber-200 bg-[#0A2A1E] hover:bg-[#144634] transition-colors whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Coins className="w-3.5 h-3.5" />
+                Open Send Free Credits
+              </button>
+            </div>
+          )}
           {pendingPackagePayments.length > 0 && (
             <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
               <div className="flex items-start gap-3">
@@ -1005,6 +1074,33 @@ export function AdminDashboardClient({
                 <Edit className="w-3.5 h-3.5 text-emerald-800" />
                 Edit User
               </button>
+
+              {adminRole === "SUPER_ADMIN" && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = actionMenuState.user;
+                    setActionMenuState(null);
+                    setPreselectedCreditUser({
+                      id: target.id,
+                      fullName: target.fullName,
+                      email: target.email,
+                      countryCode: target.countryCode || "+91",
+                      phone: target.phone || null,
+                      role: target.role,
+                      status: target.status,
+                      profileCreditsAvailable: target.profileCreditsAvailable ?? 0,
+                      profileCreditsPurchased: target.profileCreditsPurchased ?? 0,
+                    });
+                    setActiveTab("credits");
+                  }}
+                  className="w-full px-3.5 py-2 text-left hover:bg-amber-50 font-semibold text-amber-900 flex items-center gap-2 cursor-pointer"
+                >
+                  <Coins className="w-3.5 h-3.5 text-amber-600" />
+                  Send Free Credits
+                </button>
+              )}
 
               {actionMenuState.user.status === "PENDING_APPROVAL" ? (
                 <button
@@ -1692,6 +1788,8 @@ export function AdminDashboardClient({
       {/* SUPER ADMIN SEND CREDITS TAB */}
       {activeTab === "credits" && adminRole === "SUPER_ADMIN" && (
         <AdminCreditsPanel
+          key={preselectedCreditUser?.id || "default"}
+          initialSelectedUser={preselectedCreditUser}
           onCustomerBalanceUpdated={(userId, available, purchased) => {
             setUsers((prev) =>
               prev.map((u) =>

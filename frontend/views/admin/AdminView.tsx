@@ -6,6 +6,7 @@ export function AdminView({
   officerName,
   role,
   currentAdminId,
+  initialTab,
   metrics,
   pendingApprovals,
   usersList,
@@ -19,6 +20,7 @@ export function AdminView({
   officerName: string;
   role: string;
   currentAdminId?: string;
+  initialTab?: string;
   metrics: {
     totalUsers: number;
     pendingApprovalsCount?: number;
@@ -131,6 +133,7 @@ export function AdminView({
         plans={plansList}
         adminRole={role}
         currentAdminId={currentAdminId}
+        initialTab={initialTab}
       />
     </div>
   );

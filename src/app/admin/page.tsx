@@ -10,17 +10,28 @@ export const metadata = {
   description: "Administrative moderation and user governance portal.",
 };
 
-export default async function AdminPage() {
+export default async function AdminPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ tab?: string }>;
+}) {
   const data = await getAdminPageData();
   if (!data) {
     redirect("/login");
   }
+
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const initialTab =
+    typeof resolvedSearchParams?.tab === "string"
+      ? resolvedSearchParams.tab
+      : undefined;
 
   return (
     <AdminView
       officerName={data.session.fullName}
       role={data.session.role}
       currentAdminId={data.session.userId}
+      initialTab={initialTab}
       metrics={data.metrics}
       pendingApprovals={data.pendingApprovals}
       usersList={data.usersList}
